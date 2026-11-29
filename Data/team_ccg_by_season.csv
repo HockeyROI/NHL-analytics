@@ -59,7 +59,7 @@ team_id,team,season,game_type,situation,ccg
 1,NJD,20252026,regular,6v5,3
 1,NJD,20252026,regular,other,3
 1,NJD,20262027,regular,5v4,9
-1,NJD,20262027,regular,5v5,38
+1,NJD,20262027,regular,5v5,39
 1,NJD,20262027,regular,5v6,1
 1,NJD,20262027,regular,other,1
 2,NYI,20202021,playoff,5v4,2
@@ -114,7 +114,7 @@ team_id,team,season,game_type,situation,ccg
 2,NYI,20252026,regular,6v5,8
 2,NYI,20252026,regular,other,8
 2,NYI,20262027,regular,5v4,8
-2,NYI,20262027,regular,5v5,27
+2,NYI,20262027,regular,5v5,28
 2,NYI,20262027,regular,6v5,1
 3,NYR,20202021,regular,4v4,1
 3,NYR,20202021,regular,5v3,3
@@ -222,7 +222,7 @@ team_id,team,season,game_type,situation,ccg
 4,PHI,20262027,regular,4v4,2
 4,PHI,20262027,regular,4v6,1
 4,PHI,20262027,regular,5v4,10
-4,PHI,20262027,regular,5v5,21
+4,PHI,20262027,regular,5v5,23
 4,PHI,20262027,regular,5v6,1
 4,PHI,20262027,regular,6v5,2
 5,PIT,20202021,playoff,5v5,5
@@ -279,7 +279,7 @@ team_id,team,season,game_type,situation,ccg
 5,PIT,20262027,regular,5v5,18
 5,PIT,20262027,regular,5v6,1
 5,PIT,20262027,regular,6v4,3
-5,PIT,20262027,regular,6v5,2
+5,PIT,20262027,regular,6v5,4
 6,BOS,20202021,playoff,5v4,13
 6,BOS,20202021,playoff,5v5,9
 6,BOS,20202021,regular,5v3,2
@@ -447,7 +447,7 @@ team_id,team,season,game_type,situation,ccg
 8,MTL,20262027,regular,4v5,1
 8,MTL,20262027,regular,5v3,1
 8,MTL,20262027,regular,5v4,3
-8,MTL,20262027,regular,5v5,29
+8,MTL,20262027,regular,5v5,30
 8,MTL,20262027,regular,6v5,4
 8,MTL,20262027,regular,other,5
 9,OTT,20202021,regular,3v3,2
@@ -506,7 +506,7 @@ team_id,team,season,game_type,situation,ccg
 9,OTT,20252026,regular,other,1
 9,OTT,20262027,regular,4v4,1
 9,OTT,20262027,regular,5v4,7
-9,OTT,20262027,regular,5v5,23
+9,OTT,20262027,regular,5v5,25
 9,OTT,20262027,regular,5v6,1
 9,OTT,20262027,regular,other,2
 10,TOR,20202021,playoff,5v4,1
@@ -569,7 +569,7 @@ team_id,team,season,game_type,situation,ccg
 10,TOR,20252026,regular,5v6,2
 10,TOR,20262027,regular,3v3,2
 10,TOR,20262027,regular,4v4,1
-10,TOR,20262027,regular,5v4,6
+10,TOR,20262027,regular,5v4,8
 10,TOR,20262027,regular,5v5,18
 10,TOR,20262027,regular,5v6,1
 10,TOR,20262027,regular,6v5,3
@@ -645,7 +645,7 @@ team_id,team,season,game_type,situation,ccg
 12,CAR,20262027,regular,4v4,1
 12,CAR,20262027,regular,4v5,1
 12,CAR,20262027,regular,5v4,9
-12,CAR,20262027,regular,5v5,23
+12,CAR,20262027,regular,5v5,25
 12,CAR,20262027,regular,5v6,3
 13,FLA,20202021,playoff,5v4,3
 13,FLA,20202021,playoff,5v5,1
@@ -788,7 +788,7 @@ team_id,team,season,game_type,situation,ccg
 14,TBL,20252026,regular,other,2
 14,TBL,20262027,regular,4v3,1
 14,TBL,20262027,regular,5v4,14
-14,TBL,20262027,regular,5v5,22
+14,TBL,20262027,regular,5v5,24
 15,WSH,20202021,regular,4v4,1
 15,WSH,20202021,regular,5v4,22
 15,WSH,20202021,regular,5v5,49
@@ -842,7 +842,7 @@ team_id,team,season,game_type,situation,ccg
 15,WSH,20252026,regular,6v5,6
 15,WSH,20252026,regular,other,2
 15,WSH,20262027,regular,5v4,11
-15,WSH,20262027,regular,5v5,20
+15,WSH,20262027,regular,5v5,25
 16,CHI,20202021,regular,3v3,1
 16,CHI,20202021,regular,4v5,1
 16,CHI,20202021,regular,5v4,23
@@ -949,7 +949,7 @@ team_id,team,season,game_type,situation,ccg
 17,DET,20252026,regular,6v5,9
 17,DET,20252026,regular,other,3
 17,DET,20262027,regular,5v4,11
-17,DET,20262027,regular,5v5,17
+17,DET,20262027,regular,5v5,18
 17,DET,20262027,regular,6v4,1
 17,DET,20262027,regular,6v5,4
 17,DET,20262027,regular,other,2
@@ -1012,7 +1012,7 @@ team_id,team,season,game_type,situation,ccg
 18,NSH,20252026,regular,other,12
 18,NSH,20262027,regular,5v3,3
 18,NSH,20262027,regular,5v4,13
-18,NSH,20262027,regular,5v5,29
+18,NSH,20262027,regular,5v5,31
 18,NSH,20262027,regular,6v5,2
 18,NSH,20262027,regular,other,4
 19,STL,20202021,playoff,5v4,2
@@ -1068,7 +1068,7 @@ team_id,team,season,game_type,situation,ccg
 19,STL,20252026,regular,other,3
 19,STL,20262027,regular,4v5,1
 19,STL,20262027,regular,5v4,7
-19,STL,20262027,regular,5v5,28
+19,STL,20262027,regular,5v5,30
 19,STL,20262027,regular,6v5,4
 20,CGY,20202021,regular,3v3,1
 20,CGY,20202021,regular,5v3,1
@@ -1193,7 +1193,7 @@ team_id,team,season,game_type,situation,ccg
 21,COL,20252026,regular,other,5
 21,COL,20262027,regular,5v3,3
 21,COL,20262027,regular,5v4,9
-21,COL,20262027,regular,5v5,39
+21,COL,20262027,regular,5v5,40
 21,COL,20262027,regular,5v6,1
 21,COL,20262027,regular,6v5,1
 21,COL,20262027,regular,other,4
@@ -1374,10 +1374,10 @@ team_id,team,season,game_type,situation,ccg
 24,ANA,20262027,regular,4v4,1
 24,ANA,20262027,regular,5v3,1
 24,ANA,20262027,regular,5v4,10
-24,ANA,20262027,regular,5v5,24
+24,ANA,20262027,regular,5v5,25
 24,ANA,20262027,regular,5v6,2
 24,ANA,20262027,regular,6v4,1
-24,ANA,20262027,regular,6v5,3
+24,ANA,20262027,regular,6v5,4
 25,DAL,20202021,regular,3v3,1
 25,DAL,20202021,regular,4v4,1
 25,DAL,20202021,regular,4v5,1
@@ -1437,8 +1437,8 @@ team_id,team,season,game_type,situation,ccg
 25,DAL,20262027,regular,4v3,1
 25,DAL,20262027,regular,4v4,1
 25,DAL,20262027,regular,5v3,1
-25,DAL,20262027,regular,5v4,7
-25,DAL,20262027,regular,5v5,21
+25,DAL,20262027,regular,5v4,8
+25,DAL,20262027,regular,5v5,23
 25,DAL,20262027,regular,6v5,4
 25,DAL,20262027,regular,other,1
 26,LAK,20202021,regular,4v4,2
@@ -1498,7 +1498,7 @@ team_id,team,season,game_type,situation,ccg
 26,LAK,20262027,regular,3v3,2
 26,LAK,20262027,regular,5v3,5
 26,LAK,20262027,regular,5v4,5
-26,LAK,20262027,regular,5v5,18
+26,LAK,20262027,regular,5v5,19
 26,LAK,20262027,regular,6v5,2
 28,SJS,20202021,regular,4v5,2
 28,SJS,20202021,regular,5v4,15
@@ -1540,7 +1540,7 @@ team_id,team,season,game_type,situation,ccg
 28,SJS,20252026,regular,other,1
 28,SJS,20262027,regular,4v5,1
 28,SJS,20262027,regular,5v4,11
-28,SJS,20262027,regular,5v5,17
+28,SJS,20262027,regular,5v5,19
 28,SJS,20262027,regular,6v4,1
 28,SJS,20262027,regular,other,11
 29,CBJ,20202021,regular,3v3,4
@@ -1708,7 +1708,7 @@ team_id,team,season,game_type,situation,ccg
 52,WPG,20262027,regular,3v3,1
 52,WPG,20262027,regular,5v3,5
 52,WPG,20262027,regular,5v4,14
-52,WPG,20262027,regular,5v5,20
+52,WPG,20262027,regular,5v5,21
 52,WPG,20262027,regular,5v6,1
 52,WPG,20262027,regular,6v5,3
 53,ARI,20202021,regular,4v4,1
@@ -1852,7 +1852,7 @@ team_id,team,season,game_type,situation,ccg
 55,SEA,20252026,regular,other,4
 55,SEA,20262027,regular,5v3,1
 55,SEA,20262027,regular,5v4,6
-55,SEA,20262027,regular,5v5,20
+55,SEA,20262027,regular,5v5,21
 55,SEA,20262027,regular,6v5,2
 55,SEA,20262027,regular,other,5
 59,UTA,20242025,regular,3v3,3
@@ -1871,7 +1871,7 @@ team_id,team,season,game_type,situation,ccg
 68,UTA,20262027,regular,3v3,2
 68,UTA,20262027,regular,4v5,1
 68,UTA,20262027,regular,5v4,13
-68,UTA,20262027,regular,5v5,31
+68,UTA,20262027,regular,5v5,34
 68,UTA,20262027,regular,5v6,1
 68,UTA,20262027,regular,6v4,1
 68,UTA,20262027,regular,6v5,3
