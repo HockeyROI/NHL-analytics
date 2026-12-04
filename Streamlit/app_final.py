@@ -4018,7 +4018,7 @@ def _show_chart(chart, dl_name: str, brand_width: int = None, brand_lift: int = 
     # renders entirely in the browser (zero server cost). Save-as-SVG stays vector.
     _on_screen.setdefault("usermeta", {}).setdefault(
         "embedOptions", {})["scaleFactor"] = 2
-    st.vega_lite_chart(_on_screen, use_container_width=True)
+    st.vega_lite_chart(_on_screen, width="stretch")
 
 
 # Diverging gradient: a light tint near the 50% midline → the FULL brand colour
