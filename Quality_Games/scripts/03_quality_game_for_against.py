@@ -41,7 +41,7 @@ import os
 import numpy as np
 import pandas as pd
 
-ROOT = "/Users/ashgarg/Documents/HockeyROI"
+ROOT = os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI")
 OUT_DIR = f"{ROOT}/Quality_Games/output"
 
 MIN_TOI_SEC = 480

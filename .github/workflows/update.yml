@@ -2,27 +2,43 @@ name: Daily Data Update
 
 # Daily 10:00 UTC (after the previous night's games) during the live season.
 # workflow_dispatch lets you trigger it by hand from the Actions tab at any time.
-# NOTE: this daily run refreshes the families the CI can rebuild from the
-# committed per-season parquets — Box Score, Situation/Advanced, CCG, Elite
-# Ratings/Context — plus the current-season NFI file. The heavy full-pipeline
-# families (canonical NFI, Zone, Quality Games, Goalie) need the local raw
-# CSVs, so they are NOT rebuilt here; refresh those with a local pipeline run.
+#
+# Rebuilds EVERY metric family for the live season — xG, NFI, Situation/Advanced,
+# Quality Games, Zone Impact, Goalies, CCG, Elite Ratings/Context, Box Score,
+# EDGE and the per-game logs — exactly like a local full refresh.
+#
+# The heavy builders read raw caches that are gitignored and too big to commit
+# (per-game PBP + shift JSON, nhl_shot_events.csv, shift_data.csv). Those live
+# in the GitHub Actions cache: each run restores the newest copy, syncs the new
+# games into it (NFI/scripts/ci_sync_raw.py), and saves it back. With no cache
+# (first run, or after 7 days without a run) the sync bootstraps everything from
+# the NHL API — that run takes a few hours; later runs only fetch new games.
+#
+# Completed seasons are frozen byte-for-byte (NFI/scripts/ci_freeze.py): only
+# the live season's rows change, side-effect files are restored, and the run
+# fails without committing if a completed-season row would move.
 on:
   schedule:
     - cron: '0 10 * * *'
   workflow_dispatch:
+    inputs:
+      sync_only:
+        description: "Only refresh the raw game caches (use for the first, slow bootstrap)"
+        type: boolean
+        default: false
 
-# Give the whole job room: the situation engines walk every game.
+concurrency:
+  group: daily-data-update
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 340
     permissions:
       contents: write
     env:
-      # Every builder defaults HOCKEYROI_ROOT to a hardcoded local Mac path
-      # (~58 scripts do this). Without this the runner looks for
-      # /Users/ashgarg/... and dies. Point it at the checkout instead.
+      # Every builder defaults HOCKEYROI_ROOT to a hardcoded local Mac path.
       HOCKEYROI_ROOT: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
@@ -36,113 +52,54 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r Streamlit/requirements.txt
-          pip install scikit-learn        # xG model (not needed by the app itself)
+          pip install scikit-learn requests   # xG model + raw sync
 
-      # ---- 1. Pull new games from the NHL API -------------------------------
-      # NOTE: Zones/scripts/update_daily.py is deliberately NOT run here. It
-      # needs the raw play-by-play cache (Zones/scripts/raw/, ~5.5k games) and
-      # the 128MB nhl_shot_events.csv, both gitignored and absent on a runner.
-      # Run it locally, then push. Everything below is CI-portable.
-      - name: NFI current-season update (backfills missing games)
-        run: python NFI/scripts/update_current_season.py
+      # ---- raw caches (gitignored) ------------------------------------------
+      - name: Restore raw game caches
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            Zones/raw/pbp
+            Zones/raw/shifts
+            Data/nhl_shot_events.csv
+            NFI/Geometry_post/Data/shift_data.csv
+          key: raw-v1-${{ github.run_id }}
+          restore-keys: raw-v1-
 
-      # ---- 2. Box score — straight from the NHL Stats API --------------------
-      - name: Box score (NHL Stats API)
-        run: python NFI/scripts/build_box_score.py
+      # ---- full pipeline -----------------------------------------------------
+      - name: Full pipeline (sync new games, xG, every family)
+        id: pipeline
+        run: python NFI/scripts/ci_run_pipeline.py 1 ${{ inputs.sync_only && '2' || '' }}
 
-      # ---- 3. Rebuild the per-situation engines ------------------------------
-      # The raw CSVs (nhl_shot_events ~128MB, shift_data ~426MB) are gitignored
-      # and NOT on the runner. These builders fall back to the committed
-      # per-season parquets (Data/shot_events_by_season, Data/shift_data_by_season)
-      # via NFI/scripts/_data_sources.py, which is what makes this step possible.
-      - name: Per-situation TOI
-        run: python NFI/scripts/build_situation_toi.py
+      # Save even when a later step failed: the raw sync (especially a
+      # bootstrap) is the slow part and must not be thrown away.
+      - name: Save raw game caches
+        if: always() && steps.pipeline.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Zones/raw/pbp
+            Zones/raw/shifts
+            Data/nhl_shot_events.csv
+            NFI/Geometry_post/Data/shift_data.csv
+          key: raw-v1-${{ github.run_id }}
 
-      # Also writes the per-game rows the app's game log reads
-      # (Data/situation_onice_by_game/{season}.parquet).
-      - name: Per-situation on-ice (players)
-        run: python NFI/scripts/build_situation_onice.py
+      # ---- freeze completed seasons, commit ---------------------------------
+      - name: Freeze completed seasons
+        if: ${{ !inputs.sync_only }}
+        run: python NFI/scripts/ci_freeze.py > /tmp/stage.txt
 
-      - name: Per-situation on-ice (teams)
-        run: python NFI/scripts/build_situation_onice_team.py
-
-      # CCG (Chaos Created Goals). CCG needs faceoff/stoppage events (for the
-      # no-crossing-a-whistle rule) that the shot parquet lacks, so we keep a
-      # committed per-season EVENT parquet (Data/ccg_events_by_season). Step 1
-      # appends any games update_current_season just fetched into Zones/raw/pbp
-      # to that parquet (incremental; existing games skipped). Step 2 rebuilds
-      # the CCG CSVs from the full committed parquet — identical to a local run.
-      - name: CCG event parquet (append newly-fetched games)
-        run: python Zones/scripts/build_ccg_events.py
-
-      - name: CCG rebuild from committed event parquets
-        run: python Zones/scripts/build_ccg_by_season.py
-
-      # ---- 3b. Elites: Player Ratings + Elite Context -----------------------
-      # 5v5 scoring parquet (goals + PRIMARY ASSISTS — the shot parquet has no
-      # assists) is committed & CI-portable; this appends the games
-      # update_current_season just fetched into Zones/raw/pbp, exactly like CCG.
-      - name: Elites 5v5 scoring parquet (append new games)
-        run: python Elites/scripts/2026_08/build_elites_scoring.py
-
-      # Per-game all-situations box (G/A1/A2/SOG/Hits/Blocks/TK/GV/PIM) for the
-      # game log — and the source of the live season's A1/A2 (Primary Points).
-      # Incremental from the PBP update_current_season just fetched, like CCG.
-      - name: Per-game box score parquet (append new games)
-        run: python NFI/scripts/build_box_pbp_per_game.py
-
-      # ev_shifts.csv (~280MB) is rebuilt on the runner from the committed shift
-      # parquets and is NOT committed — only the small ratings/context CSVs are.
-      - name: Elites — rebuild EV shift intervals (runner-only)
-        run: python Elites/scripts/2026_08/shifts_ingest.py
-
-      - name: Elites tiers (prior-2yr + same-season)
-        run: python Elites/scripts/2026_08/tiers.py
-
-      - name: Player Ratings (0–100)
-        run: python Elites/scripts/2026_08/build_player_ratings.py
-
-      - name: Elite Context (quality of competition)
-        run: python Elites/scripts/2026_08/build_elite_context.py
-
-      # PP / PK ratings (part of the Player Ratings family). Transforms the
-      # SpecialTeams pp_rating/pk_rating CSVs into app files. The SpecialTeams
-      # pipeline isn't CI-portable yet, so on the runner this is a no-op that
-      # keeps the committed pp_pk_ratings snapshot (see build_pp_pk_app.py); once
-      # the SpecialTeams builders are wired here it will refresh weekly.
-      - name: PP / PK ratings (app files)
-        run: python Elites/scripts/2026_08/build_pp_pk_app.py
-
-      # ---- 4. Commit whatever changed ---------------------------------------
-      # Only the generated data files are staged, explicitly — never `git add .`.
       - name: Commit and push updated data
+        if: ${{ !inputs.sync_only }}
         run: |
           git config user.email "hockeyroi-bot@noreply.github.com"
           git config user.name "HockeyROI Bot"
-          git add -A Zones/adjusted_rankings/ 2>/dev/null || true
-          git add -A Zones/output/ 2>/dev/null || true
-          git add -A NFI/output/fully_adjusted/current_season_player_fully_adjusted.csv 2>/dev/null || true
-          git add -A NFI/processed_game_ids.json 2>/dev/null || true
-          git add -A NFI/last_updated_current.txt 2>/dev/null || true
-          git add -A Data/player_situation_toi.csv 2>/dev/null || true
-          git add -A Data/player_situation_onice.csv 2>/dev/null || true
-          git add -A Data/team_situation_onice.csv 2>/dev/null || true
-          git add -A Data/box_score_skaters.csv 2>/dev/null || true
-          git add -A Data/ccg_events_by_season/ 2>/dev/null || true
-          git add -A Data/player_ccg_by_season.csv 2>/dev/null || true
-          git add -A Data/team_ccg_by_season.csv 2>/dev/null || true
-          git add -A Data/elites_scoring_by_season/ 2>/dev/null || true
-          git add -A Data/box_pbp_by_game/ 2>/dev/null || true
-          git add -A Data/situation_onice_by_game/ 2>/dev/null || true
-          git add -A Elites/Output/elite_context_by_game/ 2>/dev/null || true
-          git add -A Elites/Output/player_ratings/ 2>/dev/null || true
-          git add -A Elites/Output/elite_context/ 2>/dev/null || true
-          git add -A Elites/Output/pp_pk_ratings/ 2>/dev/null || true
-          find Zones -name "last_updated_*.txt" -exec git add {} \; 2>/dev/null || true
-          git diff --staged --quiet || git commit -m "Weekly data update $(date +'%Y-%m-%d')"
-          # If main moved during the run (e.g. a local full-refresh push of the same
-          # data files), the rebase conflicts. Abort and skip this run's commit —
-          # main already has newer data and the next run rebuilds from it.
+          # stage exactly the files ci_freeze.py listed — never `git add .`
+          tr '\n' '\0' < /tmp/stage.txt | xargs -0 -r git add --
+          git diff --staged --quiet || git commit -m "Daily data update $(date +'%Y-%m-%d')"
+          # If main moved during the run (e.g. a local push of the same data
+          # files), the rebase conflicts. Abort and skip this run's commit —
+          # the next run rebuilds from the new main.
           if ! git pull --rebase origin main; then
             git rebase --abort || true
             echo "::warning::main changed during this run; skipped committing (next run rebuilds from the new main)"

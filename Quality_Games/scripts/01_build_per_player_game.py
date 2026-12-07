@@ -47,7 +47,7 @@ import pandas as pd
 # -----------------------------------------------------------------------------
 # Configuration
 # -----------------------------------------------------------------------------
-ROOT = "/Users/ashgarg/Documents/HockeyROI"
+ROOT = os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI")
 QG_DIR = f"{ROOT}/Quality_Games"
 OUT_DIR = f"{QG_DIR}/output"
 XG_CSV = f"{ROOT}/xG/output/shot_xg_per_event.csv"   # our own per-event xG

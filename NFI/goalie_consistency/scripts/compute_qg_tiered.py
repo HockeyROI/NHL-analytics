@@ -69,6 +69,7 @@ OUTPUT FILES (in NFI/goalie_consistency/output/):
   where suffix is "" for the 5v5 scope and "_allsit" for all-situations.
 """
 
+import os
 import sys
 import pandas as pd
 import numpy as np
@@ -78,8 +79,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import _data_sources as _ds
 
 # ---- CONFIG ----
-NAMES_FILE = Path("/Users/ashgarg/Documents/HockeyROI/NFI/output/player_positions.csv")
-OUT_DIR = Path("/Users/ashgarg/Documents/HockeyROI/NFI/goalie_consistency/output")
+NAMES_FILE = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI")) / "NFI/output/player_positions.csv"
+OUT_DIR = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI")) / "NFI/goalie_consistency/output"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 SEASONS = {

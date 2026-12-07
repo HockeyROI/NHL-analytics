@@ -16,13 +16,14 @@
 #   - One row per (goalie_id, season)
 #   - Skip seasons with GP < 10 for that goalie
 
+import os
 import pandas as pd
 from pathlib import Path
 from statsmodels.stats.proportion import proportion_confint
 
 # ---- CONFIG ----
-SHOT_FILE  = Path("/Users/ashgarg/Documents/HockeyROI/Data/nhl_shot_events.csv")
-NAMES_FILE = Path("/Users/ashgarg/Documents/HockeyROI/NFI/output/player_positions.csv")
+SHOT_FILE  = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI")) / "Data/nhl_shot_events.csv"
+NAMES_FILE = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI")) / "NFI/output/player_positions.csv"
 OUT_FILE   = Path(__file__).parent.parent / "output" / "qnfs_per_season_2022-2026.csv"
 
 SEASONS = [20222023, 20232024, 20242025, 20252026, 20262027]

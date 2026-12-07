@@ -158,7 +158,16 @@ def main():
     player_meta = {int(k): v for k, v in json.load(open(zv.PLAYER_META)).items()}
 
     print("[2/3] processing raw PBP + shifts per game (V1 methodology) ...")
-    games = zv.load_game_ids()
+    # zv.load_game_ids() only loads games from zv.POOLED_SEASONS (completed
+    # seasons), which left the live season's index empty. Widen it to every
+    # season this script writes for the load only; the pooled scopes below pass
+    # explicit season sets, so they are unaffected.
+    _pooled = zv.POOLED_SEASONS
+    zv.POOLED_SEASONS = set(_pooled) | set(SEASONS)
+    try:
+        games = zv.load_game_ids()
+    finally:
+        zv.POOLED_SEASONS = _pooled
     player_bucket = defaultdict(
         lambda: {"shifts": 0, "lost_shifts": 0, "total_sec": 0.0,
                  "oz_sec": 0.0, "dz_sec": 0.0, "nz_sec": 0.0})

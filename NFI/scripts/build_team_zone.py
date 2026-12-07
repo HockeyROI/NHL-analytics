@@ -25,13 +25,14 @@ Windows (the Teams tab maps single seasons onto these pools):
   4y_pool : zone_index100/pooled_{forwards,defense}.csv ; TOI over 2022-26
   2y_2426 : zone_index100/2yr_{forwards,defense}.csv    ; TOI over 2024-25+2025-26
 """
+import os
 import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-ROOT = Path("/Users/ashgarg/Documents/HockeyROI")
+ROOT = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI"))
 IDX = ROOT / "Zones" / "adjusted_rankings" / "zone_index100"
 NFI_PLAYER = ROOT / "NFI" / "output" / "fully_adjusted" / "player_fully_adjusted.csv"
 OUT_CSV = ROOT / "NFI" / "output" / "team_zone.csv"
