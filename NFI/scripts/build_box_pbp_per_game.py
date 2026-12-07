@@ -70,8 +70,10 @@ def _strength(code, own_home):
 def main() -> int:
     files = sorted(glob.glob(str(PBP_DIR / "*.json")))
     if not files:
-        print(f"no PBP in {PBP_DIR}")
-        return 2
+        # On CI the PBP dir only holds games fetched this run, so it is empty on
+        # a day with no new games (e.g. a league off-day). Nothing to append.
+        print(f"no PBP in {PBP_DIR} - no new games to append")
+        return 0
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     # existing (game_id) per season, to skip
     existing = {}
