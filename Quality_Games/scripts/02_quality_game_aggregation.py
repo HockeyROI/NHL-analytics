@@ -624,7 +624,7 @@ top_xg = ps_25_disp.dropna(subset=['xG_QG_pct']).sort_values(
     ['xG_QG_pct', 'qualifying_GP'], ascending=[False, False]).head(20)
 
 # Add player_name from player_positions for readability
-pp = pd.read_csv(f"{ROOT}/NFI/Output/player_positions.csv",
+pp = pd.read_csv(f"{ROOT}/NFI/output/player_positions.csv",
                  usecols=['player_id', 'player_name'])
 pp = pp.drop_duplicates('player_id')
 top_xg = top_xg.merge(pp, on='player_id', how='left')

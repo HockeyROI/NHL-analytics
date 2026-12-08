@@ -16,7 +16,7 @@ Scope: 4 seasons (2022-23 → 2025-26). 5v5 even-strength. Regulation
 Empty-net rows dropped (homeEmptyNet==0 AND awayEmptyNet==0).
 
 NFI ZONE SOURCE OF TRUTH (Path X):
-  HR's NFI/Output/shots_tagged.csv `zone` column is canonical.
+  HR's NFI/output/shots_tagged.csv `zone` column is canonical.
   - Inner-join MP↔HR on (nhl_gid, period, abs_time, shooter_player_id).
     HR's zone wins on matched rows.
   - For the small remainder where MP doesn't join cleanly to HR, fall
@@ -129,7 +129,7 @@ log("-" * 78)
 hr_cols = ['game_id', 'season', 'period', 'abs_time', 'event_id',
            'event_type', 'shooter_player_id', 'state', 'zone',
            'home_team_abbrev', 'away_team_abbrev', 'shoot_home']
-hr_all = pd.read_csv(f"{ROOT}/NFI/Output/shots_tagged.csv", usecols=hr_cols)
+hr_all = pd.read_csv(f"{ROOT}/NFI/output/shots_tagged.csv", usecols=hr_cols)
 n0 = len(hr_all)
 hr = hr_all[
     hr_all.season.isin(HR_SEASONS_SET)
@@ -245,11 +245,11 @@ log("-" * 78)
 log("STEP 6 — Position lookups (goalie filter + per-season F/D)")
 log("-" * 78)
 
-pp = pd.read_csv(f"{ROOT}/NFI/Output/player_positions.csv")
+pp = pd.read_csv(f"{ROOT}/NFI/output/player_positions.csv")
 pos_filter = dict(zip(pp.player_id.astype(int), pp.pos_group))
 log(f"  player_positions.csv: {len(pp):,} rows  ({pp.pos_group.value_counts().to_dict()})")
 
-fa = pd.read_csv(f"{ROOT}/NFI/Output/fully_adjusted/player_fully_adjusted.csv",
+fa = pd.read_csv(f"{ROOT}/NFI/output/fully_adjusted/player_fully_adjusted.csv",
                   usecols=['player_id', 'season', 'position'])
 pos_by_ps = {(int(r.player_id), int(r.season)): r.position
               for r in fa.itertuples(index=False)}
