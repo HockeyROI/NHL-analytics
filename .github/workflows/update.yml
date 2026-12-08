@@ -52,7 +52,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r Streamlit/requirements.txt
-          pip install scikit-learn requests   # xG model + raw sync
+          pip install scikit-learn scipy statsmodels requests   # xG model, goalie CIs, raw sync
 
       # ---- raw caches (gitignored) ------------------------------------------
       - name: Restore raw game caches
