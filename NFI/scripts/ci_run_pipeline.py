@@ -79,7 +79,7 @@ STEPS = [
     # ---- box score + EDGE (NHL APIs) ------------------------------------------
     "NFI/scripts/build_box_score.py",
     "NFI/scripts/build_box_score_pbp.py",
-    "Edge/scripts/pull_edge_stats.py",
+    "edge/scripts/pull_edge_stats.py",
 ]
 
 
