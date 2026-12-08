@@ -79,7 +79,14 @@ print("\nPillar CI flagging:")
 print(flag_df.to_string(index=False))
 
 # ---------- Horse race summary (expanded) ----------
-univ = pd.read_csv(f"{OUT}/horse_race_univariate.csv").sort_values("var_explained", ascending=False)
+# Article-only: needs 05_horse_race.py's outputs, which are gitignored and not
+# on CI. Everything the app reads (team_level_all_metrics) is written above.
+if not all(os.path.exists(f"{OUT}/horse_race_{k}.csv")
+           for k in ("univariate", "multivariate")):
+    print("\nhorse_race_*.csv not present (05_horse_race.py outputs, gitignored) "
+          "- skipping the horse-race summary.")
+    raise SystemExit(0)
+univ =pd.read_csv(f"{OUT}/horse_race_univariate.csv").sort_values("var_explained", ascending=False)
 mv = pd.read_csv(f"{OUT}/horse_race_multivariate.csv")
 # Head-to-head
 best_tnfi = univ[univ["metric"].str.startswith("TNFI_") | univ["metric"].isin(["CNFI_pct","MNFI_pct","FNFI_pct"])].iloc[0]

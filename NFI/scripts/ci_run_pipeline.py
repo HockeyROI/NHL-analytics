@@ -58,10 +58,10 @@ STEPS = [
     "Quality_Games/scripts/02_quality_game_aggregation.py",
     "Quality_Games/scripts/03_quality_game_for_against.py",
     # ---- zone impact -----------------------------------------------------------
-    "Zones/scripts/compute_zone_and_overlap.py",
-    "Zones/scripts/compute_pqr_roc_rol.py",
-    "Zones/scripts/compute_iozc_iozl_dozi.py",
-    "Zones/scripts/compute_tozi_tdzi.py",
+    # (compute_zone_and_overlap / pqr_roc_rol / iozc_iozl_dozi / tozi_tdzi are
+    # not here: they need gitignored helper files and write only the legacy
+    # Zones/adjusted_rankings/*_adjusted_* tables, which the app does not read.
+    # The app's zone index, zone starts and team zone are built below.)
     "Zones/scripts/build_zone_index100.py",
     "Zones/scripts/compute_zone_start_per_season.py",
     "NFI/scripts/build_team_zone.py",
