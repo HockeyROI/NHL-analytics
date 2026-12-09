@@ -3030,7 +3030,7 @@ def _players_frame_disp(season_label: str) -> pd.DataFrame:
 def _lb_rank_floor(season_key: str) -> tuple[int, int]:
     """Default leaderboard ranking floor (Min ES TOI, Min GP) for a single season —
     the same defaults the Player List sliders start at."""
-    return (10, 1) if season_key == "20262027" else (500, 25)
+    return (200, 20) if season_key == "20262027" else (500, 25)
 
 
 def _frame_season_ranks(pid: int, same_pos: bool = False, own_team: bool = False) -> dict:
@@ -5767,10 +5767,10 @@ def _render_team_scatters(trend: pd.DataFrame, season_label: str, same_pos: bool
                     f"xG%</h4>", unsafe_allow_html=True)
         _nfi_xg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                        year_label=_yl)
-    if {"TZI", "xG%"}.issubset(_team_frame.columns):
-        st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>TZI vs "
+    if {"ITI", "xG%"}.issubset(_team_frame.columns):
+        st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>ITI vs "
                     f"xG%</h4>", unsafe_allow_html=True)
-        _tzi_xg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
+        _iti_xg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                        year_label=_yl)
     if {"DZ Start%", "OZ Start%"}.issubset(_team_frame.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>Zone Starts: D-Zone "
@@ -6523,16 +6523,16 @@ def _nfi_xg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", hi
         domain_df=domain_df, year_label=year_label)
 
 
-def _tzi_xg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
+def _iti_xg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
                     domain_df: pd.DataFrame = None, year_label: str = None) -> None:
     import altair as alt
-    if not {"TZI", "xG%"}.issubset(df.columns):
+    if not {"ITI", "xG%"}.issubset(df.columns):
         return
     _scatter_with_labels(
-        df, "xG%", "TZI", "xG%", "TZI (Transitional Zone Impact)",
-        f"tzi-vs-xg-pct{dl_suffix}",
-        "One point per player. TZI = Transitional Zone Impact (0–100, 50 = "
-        "average); it tracks xG share most closely of the four zone indices.",
+        df, "xG%", "ITI", "xG%", "ITI (Ice Tilt Impact)",
+        f"iti-vs-xg-pct{dl_suffix}",
+        "One point per player. ITI = Ice Tilt Impact — the player's own effect on "
+        "5v5 offensive-zone time (3-season-pooled RAPM; positive = better).",
         team_scoped, highlight_name=highlight_name,
         domain_df=domain_df, year_label=year_label)
 
@@ -6894,7 +6894,7 @@ def render_players() -> None:
     # Live (in-progress) season: use a near-zero default floor so early-season
     # players show from game 1 (they can't clear a 500-min / 25-GP bar yet).
     _is_live = (not playoffs) and SEASON_KEY.get(season_label) == "20262027"
-    rank_floor = 10 if _is_live else (300 if playoffs else (2000 if is_pooled else 500))
+    rank_floor = 200 if _is_live else (300 if playoffs else (2000 if is_pooled else 500))
     c1, c2, c3 = st.columns([1.5, 1.0, 1.3])
     with c1:
         player_sel = st.selectbox(
@@ -6960,7 +6960,7 @@ def render_players() -> None:
         _gpmax = 30 if playoffs else (350 if is_pooled else (170 if _is_2yr_scope else 82))
         _gpkey = ("players_mingp_live" if _is_live else
                   f"players_mingp_{'playoffs' if playoffs else ('pooled' if is_pooled else ('2yr' if _is_2yr_scope else 'season'))}")
-        min_gp = st.slider("Min GP", 0, _gpmax, (1 if _is_live else min(25, _gpmax)), 1, key=_gpkey)
+        min_gp = st.slider("Min GP", 0, _gpmax, (20 if _is_live else min(25, _gpmax)), 1, key=_gpkey)
 
     # Drill-in (via the search box OR clicking a leaderboard row): show one
     # player's detail (trend + charts) here. Clear/deselect to return to the list.
@@ -7354,10 +7354,10 @@ def render_players() -> None:
                     unsafe_allow_html=True)
         _nfi_xg_scatter(df, _team_scoped, year_label=scope_label)
 
-    if {"TZI", "xG%"}.issubset(df.columns):
-        st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>TZI vs xG%</h4>",
+    if {"ITI", "xG%"}.issubset(df.columns):
+        st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>ITI vs xG%</h4>",
                     unsafe_allow_html=True)
-        _tzi_xg_scatter(df, _team_scoped, year_label=scope_label)
+        _iti_xg_scatter(df, _team_scoped, year_label=scope_label)
 
     if {"DZ Start%", "OZ Start%"}.issubset(df.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>Zone Starts: D-Zone vs "
@@ -8345,7 +8345,7 @@ def _render_team_landscape(scope_key: str, season_label: str,
     # Bring in NFI% / xG-QG% / NFI-QG% from the already-assembled team table
     # (fractions 0-1 there → scale to % to match the scatter axes).
     if team_tbl is not None and not team_tbl.empty:
-        _cols = [c for c in ("Team", "NFI%", "xG-QG%", "NFI-QG%", "TZI") if c in team_tbl.columns]
+        _cols = [c for c in ("Team", "NFI%", "xG-QG%", "NFI-QG%", "TZI", "ITI") if c in team_tbl.columns]
         _t = team_tbl[_cols].copy()
         for c in ("NFI%", "xG-QG%", "NFI-QG%"):   # TZI is already a 0-100 index — no ×100
             if c in _t.columns:
@@ -8382,9 +8382,9 @@ def _render_team_landscape(scope_key: str, season_label: str,
     _sc("OZI", "DZI", "OZI (offensive push)", "DZI (defensive strength)",
         "team-zone-tilt", "**Zone tilt** — where the team lives on the ice "
         "(0-100 index, 50 = average).")
-    _sc("xG%", "TZI", "xG% (share)", "TZI (Transitional Zone Impact, 0-100)",
-        "team-tzi-xg", "**TZI vs xG%** — transitional zone impact tracks team "
-        "xG share most closely of the four zone indices (50 = average).")
+    _sc("xG%", "ITI", "xG% (share)", "ITI (Ice Tilt Impact, roster sum)",
+        "team-iti-xg", "**ITI vs xG%** — the roster's summed effect on 5v5 "
+        "offensive-zone time (3-season-pooled RAPM) against team xG share.")
 
     # EDGE scatters (team roll-up of the player EDGE tracking) — merge in.
     edge = _team_edge_frame(scope_key)
