@@ -10412,7 +10412,8 @@ GA_GROUPS = {
 GA_GOALIE_COLS = [("goals_against", "Goals against"), ("screened_ga", "Screened"),
                   ("rush_ga", "Rush"), ("one_timer_ga", "One-timers"),
                   ("cross_slot_ga", "Cross-slot"), ("rebound_ga", "Rebounds"),
-                  ("tip_ga", "Tips"), ("wide_open_ga", "Wide open")]
+                  ("tip_ga", "Tips"), ("wide_open_ga", "Wide open"),
+                  ("clean_look_ga", "Clean look")]
 GA_TEAM_COLS = [("goals", "Goals"), ("rush", "Rush"), ("one_timer", "One-timers"),
                 ("screened", "Screened"), ("rebound", "Rebounds"), ("cross_slot", "Cross-slot"),
                 ("tips", "Tips"), ("contested", "Defender on him"), ("wide_open", "Wide open"),
@@ -10539,7 +10540,9 @@ def render_goal_anatomy() -> None:
         _show_df(show.sort_values("Goals against", ascending=False), width="stretch",
                  hide_index=True, height=560)
         st.caption("How the goals a goalie allowed were built (raw counts). **Wide open** = "
-                   "shooter had no defender within 10 ft at release.")
+                   "shooter had no defender within 10 ft at release. **Clean look** = no screen, "
+                   "rush, rebound, cross-slot pass or tip, and shot from outside the home-plate "
+                   "area: the goals a goalie would most expect to stop.")
     else:
         df = load_goal_anatomy("teams")
         df = df[df["season"].isin(seasons) & (df["game_type"] == gt)]

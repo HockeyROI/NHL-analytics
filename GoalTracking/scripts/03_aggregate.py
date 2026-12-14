@@ -55,6 +55,9 @@ def main() -> None:
             columns={"cross_slot": "final_cross_slot"})
         ne = ne.merge(fp, on=["game_id", "event_id"], how="left")
     ne["final_cross_slot"] = ne.get("final_cross_slot", False).fillna(False).astype(bool)
+    # clean look: none of the "hard" ingredients and shot from outside home plate
+    ne["clean_look"] = ~(ne.screened | ne.rush | ne.rebound | ne.final_cross_slot
+                         | ne.tip | ne.home_plate)
 
     # ------------------------------------------------------------- scorers --
     sc = ne.groupby(["scorer_id"] + keys).agg(
@@ -144,7 +147,7 @@ def main() -> None:
         name=("goalie", "first"), team=("opp", "last"), goals_against=("event_id", "size"),
         screened_ga=("screened", "sum"), rush_ga=("rush", "sum"), one_timer_ga=("one_timer", "sum"),
         cross_slot_ga=("final_cross_slot", "sum"), rebound_ga=("rebound", "sum"), tip_ga=("tip", "sum"),
-        wide_open_ga=("wide_open", "sum"),
+        wide_open_ga=("wide_open", "sum"), clean_look_ga=("clean_look", "sum"),
     ).reset_index()
     gl.to_csv(D / "agg_goalies.csv", index=False)
 
