@@ -919,7 +919,7 @@ GITHUB_METHODOLOGY_URL = (
     "https://github.com/HockeyROI/NHL-analytics/blob/main/docs/METHODOLOGY.md"
 )
 TAB_LABELS = ["Player List", "Goalie List",
-              "Trade Analyzer", "Teams", "Referees", "Methodology"]
+              "Trade Analyzer", "Teams", "Goal Anatomy", "Referees", "Methodology"]
 
 
 def _meth_framework(name: str, body: str) -> str:
@@ -1209,6 +1209,18 @@ def render_methodology() -> None:
             "population-specific bar recomputed every season instead of one fixed league-average "
             "line. Toggle above switches baseline/scope; the leaderboard always shows the "
             "currently-selected one. Qualifying floors differ by metric, so the cohorts differ.",
+        )
+        + _meth_framework(
+            "Goal Anatomy",
+            "How every goal was built, from NHL EDGE player &amp; puck tracking (2023-24 onward; "
+            "~8 seconds before each goal at 10 frames/sec). <b>Raw counts</b>, no percentages. "
+            "Scoring: goals with a defender on the shooter (within 5 ft at release), wide open "
+            "(10+ ft), average space, rush, one-timers, screens, rebounds, tips. Playmaking: "
+            "impact passes and <b>3rd/4th assists</b> (passes further back in the chain that "
+            "moved the play — never on the scoresheet), plus official assists whose pass did "
+            "little. Net front: <b>HD presence</b> (in the home-plate area when a team-mate "
+            "scored). Defending: <b>his man scored</b>, <b>pass allowed</b> (closest to the "
+            "passer on the goal pass) and closest at release. Tracking only exists for goals.",
         )
         + _meth_framework(
             "Referees",
@@ -5528,8 +5540,11 @@ def _render_player_profile(pid: int, same_pos: bool = False, families=None,
             "font-weight:600;}</style>",
             unsafe_allow_html=True)
         view_mode = st.radio(
-            "View", ["Show current year data", "Year over year", "Game log", "Shot map"],
+            "View", ["Show current year data", "Year over year", "Game log", "Shot map",
+                     "Goal Anatomy"],
             horizontal=True, key="players_view_mode", label_visibility="collapsed")
+    if view_mode == "Goal Anatomy":
+        _render_player_goal_anatomy(int(pid))
 
     if view_mode == "Game log":
         _gl_nm = (_highlight_name or f"Player {pid}")
@@ -8213,8 +8228,13 @@ def _render_team_profile(team: str, season_label: str, playoffs: bool) -> None:
                      key=f"team_prof_fam_{team}") or []
     _on = lambda fam: fam in _fsel
 
-    view = st.radio("View", ["Show current year data", "Year over year", "Shot map"],
+    view = st.radio("View", ["Show current year data", "Year over year", "Shot map",
+                             "Goal Anatomy"],
                     horizontal=True, key=f"team_view_{team}", label_visibility="collapsed")
+
+    if view == "Goal Anatomy":
+        _render_team_goal_anatomy(team, playoffs)
+        return
 
     if view == "Shot map":
         _render_shot_chart("team", team, team, team, season_label, playoffs=playoffs)
@@ -10363,6 +10383,231 @@ def _render_ref_team(df: pd.DataFrame, season_label: str, team: str):
     return None
 
 
+# ============================================================================ #
+# Goal Anatomy — NHL EDGE per-goal tracking (2023-24+). Raw counts only.
+# Built by GoalTracking/scripts (01 fetch → 02 features → 03 aggregate).
+# ============================================================================ #
+_GA_DIR = REPO_ROOT / "Data" / "goal_tracking_by_season"
+GA_SEASON_INT = {"2026-27": 20262027, "2025-26": 20252026,
+                 "2024-25": 20242025, "2023-24": 20232024}
+GA_INT_LABEL = {v: k for k, v in GA_SEASON_INT.items()}
+GA_GROUPS = {
+    "Scoring": [("goals", "Goals"), ("contested_goals", "Defender on him"),
+                ("wide_open_goals", "Wide open"), ("avg_space_ft", "Avg space (ft)"),
+                ("rush_goals", "Rush"), ("one_timer_goals", "One-timers"),
+                ("screened_goals", "Screened"), ("rebound_goals", "Rebounds"),
+                ("tip_goals", "Tips")],
+    "Playmaking": [("tracked_passes_to_goals", "Goal-play passes"),
+                   ("impact_passes", "Impact passes"), ("assists_3rd_4th", "3rd/4th assists"),
+                   ("low_impact_official_assists", "Low-impact assists"),
+                   ("cross_slot_passes", "Cross-slot passes"),
+                   ("zone_entry_passes", "Zone-entry passes")],
+    "Net front": [("hd_presence", "HD presence"), ("goals", "Goals")],
+    "Defending": [("man_scored", "His man scored"), ("pass_allowed", "Pass allowed"),
+                  ("closest_at_release", "Closest at release")],
+}
+GA_GOALIE_COLS = [("goals_against", "Goals against"), ("screened_ga", "Screened"),
+                  ("rush_ga", "Rush"), ("one_timer_ga", "One-timers"),
+                  ("cross_slot_ga", "Cross-slot"), ("rebound_ga", "Rebounds"),
+                  ("tip_ga", "Tips"), ("wide_open_ga", "Wide open")]
+GA_TEAM_COLS = [("goals", "Goals"), ("rush", "Rush"), ("one_timer", "One-timers"),
+                ("screened", "Screened"), ("rebound", "Rebounds"), ("cross_slot", "Cross-slot"),
+                ("tips", "Tips"), ("contested", "Defender on him"), ("wide_open", "Wide open"),
+                ("avg_space_ft", "Avg space (ft)")]
+
+
+@st.cache_data(show_spinner=False, ttl=3600)
+def load_goal_anatomy(kind: str) -> pd.DataFrame:
+    fp = _GA_DIR / f"agg_{kind}.csv"
+    if not fp.exists():
+        return pd.DataFrame()
+    df = pd.read_csv(fp)
+    df["season"] = df["season"].astype(int)
+    return df
+
+
+def _ga_seasons(season_label: str, game_type: str):
+    """Global Season filter → tracking seasons (coverage 2023-24+) and a note."""
+    if game_type == "Playoffs":
+        return sorted(GA_SEASON_INT.values()), "all playoffs 2024–2026 with tracking"
+    key = SEASON_KEY.get(season_label)
+    if season_label in GA_SEASON_INT:
+        return [GA_SEASON_INT[season_label]], season_label
+    if key == "pooled_2yr":
+        return [20242025, 20252026], "2024-25 + 2025-26"
+    if key in ("ref_pooled", "pooled"):
+        return [20232024, 20242025, 20252026], "2023-24 to 2025-26 (tracking starts 2023-24)"
+    return [], ""
+
+
+def _ga_pool(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Sum raw counts over the selected seasons; average space is goal-weighted."""
+    if df.empty:
+        return df
+    d = df.copy()
+    w = "goals" if "goals" in d.columns else None
+    if "avg_space_ft" in d.columns and w:
+        d["_sp"] = d["avg_space_ft"].fillna(0) * d[w].fillna(0)
+    num = [c for c in d.columns if c not in by + ["season", "game_type", "name", "team",
+                                                   "avg_space_ft", "side"]
+           and pd.api.types.is_numeric_dtype(d[c])]
+    d = d.sort_values("season")
+    out = d.groupby(by, as_index=False).agg(
+        **{c: (c, "sum") for c in num},
+        **({"name": ("name", "last")} if "name" in d.columns else {}),
+        **({"team": ("team", "last")} if "team" in d.columns and "team" not in by else {}))
+    if "_sp" in out.columns:
+        out["avg_space_ft"] = np.where(out[w] > 0, out["_sp"] / out[w].where(out[w] > 0), np.nan)
+        out = out.drop(columns="_sp")
+    return out
+
+
+def render_goal_anatomy() -> None:
+    st.markdown(
+        f"<h2 style='color:{PALETTE['text']}; margin-bottom:0.2rem;'>Goal Anatomy</h2>",
+        unsafe_allow_html=True)
+    season_label, game_type = render_scoped_filters("goal_anatomy")
+    _set_dl_title(None)
+    seasons, note = _ga_seasons(season_label, game_type)
+    if not seasons:
+        st.info(f"Goal tracking isn't available for **{season_label}** (NHL EDGE tracking "
+                "starts in 2023-24). Pick 2023-24 or later, or a pooled view.")
+        return
+    gt = "playoff" if game_type == "Playoffs" else "regular"
+    st.markdown(
+        f"<p style='color:{PALETTE['text_secondary']}; font-size:0.85rem; font-style:italic; "
+        f"max-width:62rem;'>How every goal was built, from NHL EDGE player &amp; puck tracking "
+        f"(~8 seconds before each goal, 10 frames/sec). <b>Raw counts</b>, {note}. "
+        "Empty-net goals excluded. Tracking only exists for goals, so these describe goal "
+        "plays only — not every shot or every shift.</p>", unsafe_allow_html=True)
+
+    view = st.radio("Who", ["Players", "Goalies", "Teams"], horizontal=True,
+                    key="ga_view", label_visibility="collapsed")
+    if view == "Players":
+        df = load_goal_anatomy("players")
+        df = df[df["season"].isin(seasons) & (df["game_type"] == gt)]
+        df = _ga_pool(df, ["player_id"])
+        c0, c1, c2 = st.columns([1.2, 1.6, 1.0])
+        with c0:
+            grp = st.selectbox("Stat group", list(GA_GROUPS), key="ga_group")
+        with c1:
+            q = st.text_input("Search a player", key="ga_search")
+        with c2:
+            tms = ["All"] + sorted(df["team"].dropna().unique().tolist()) if not df.empty else ["All"]
+            tm = st.selectbox("Team", tms, key="ga_team")
+        cols = GA_GROUPS[grp]
+        if q:
+            df = df[df["name"].str.contains(q, case=False, na=False)]
+        if tm != "All":
+            df = df[df["team"] == tm]
+        show = df[["name", "team"] + [c for c, _ in cols if c in df.columns]].rename(
+            columns={"name": "Player", "team": "Team", **dict(cols)})
+        sort_col = cols[0][1]
+        show = show[show[sort_col] > 0] if sort_col in show.columns else show
+        show = show.sort_values(sort_col, ascending=False)
+        fmt = {"Avg space (ft)": "{:.1f}"}
+        _show_df(show.style.format(fmt, na_rep="—"), width="stretch", hide_index=True, height=560)
+        st.caption({
+            "Scoring": "**Defender on him** = nearest defender within 5 ft when the shot was "
+                       "released. **Wide open** = nearest defender 10+ ft away. **Avg space** = "
+                       "average distance to the nearest defender at release. **Rush** = puck "
+                       "entered the offensive zone ≤4 s before the shot. **One-timer** = shot "
+                       "within 0.1 s of receiving a pass. **Screened** = a skater in the "
+                       "shot lane. **Rebound** = within 3 s of a team-mate's shot.",
+            "Playmaking": "**Goal-play passes** = tracked passes in the sequence before a "
+                          "goal. **Impact passes** = those that moved the play (zone entry, "
+                          "breakout, cross-slot, big lateral pass, or a jump in shot danger). "
+                          "**3rd/4th assists** = impact passes from the 3rd or 4th player back "
+                          "in the chain (never on the scoresheet). **Low-impact assists** = "
+                          "official assists where the tracked pass did none of those things.",
+            "Net front": "**HD presence** = goals by a team-mate (not his own) where he was "
+                         "standing in the high-danger area (home plate) when the shot was released.",
+            "Defending": "**His man scored** = he was the defender closest to the scorer "
+                         "through the last 1.5 s before the shot (within 15 ft on average). "
+                         "**Pass allowed** = he was the defender closest to the passer when "
+                         "the pass to the scorer was made. **Closest at release** = nearest "
+                         "defender to the shooter at the moment of the shot.",
+        }[grp])
+    elif view == "Goalies":
+        df = load_goal_anatomy("goalies")
+        df = _ga_pool(df[df["season"].isin(seasons) & (df["game_type"] == gt)], ["goalie_id"])
+        show = df[["name", "team"] + [c for c, _ in GA_GOALIE_COLS if c in df.columns]].rename(
+            columns={"name": "Goalie", "team": "Team", **dict(GA_GOALIE_COLS)})
+        _show_df(show.sort_values("Goals against", ascending=False), width="stretch",
+                 hide_index=True, height=560)
+        st.caption("How the goals a goalie allowed were built (raw counts). **Wide open** = "
+                   "shooter had no defender within 10 ft at release.")
+    else:
+        df = load_goal_anatomy("teams")
+        df = df[df["season"].isin(seasons) & (df["game_type"] == gt)]
+        side = st.radio("Side", ["Goals for", "Goals against"], horizontal=True, key="ga_side")
+        df = _ga_pool(df[df["side"] == ("for" if side == "Goals for" else "against")], ["team"])
+        show = df[["team"] + [c for c, _ in GA_TEAM_COLS if c in df.columns]].rename(
+            columns={"team": "Team", **dict(GA_TEAM_COLS)})
+        _show_df(show.sort_values("Goals", ascending=False).style.format(
+            {"Avg space (ft)": "{:.1f}"}, na_rep="—"), width="stretch", hide_index=True, height=560)
+
+
+def _render_player_goal_anatomy(pid: int) -> None:
+    """Player profile: per-season Goal Anatomy counts with (league rank)."""
+    df = load_goal_anatomy("players")
+    if df.empty:
+        st.info("Goal tracking data not found.")
+        return
+    df = df[df["game_type"] == "regular"]
+    me = df[df["player_id"] == int(pid)].sort_values("season", ascending=False)
+    if me.empty:
+        st.info("No tracked goal plays for this player (tracking covers 2023-24 onward).")
+        return
+    cols = []
+    for g in GA_GROUPS.values():
+        for c, lbl in g:
+            if c not in [x for x, _ in cols] and c in df.columns:
+                cols.append((c, lbl))
+    rows = []
+    for _, r in me.iterrows():
+        lg = df[df["season"] == r["season"]]
+        row = {"Season": GA_INT_LABEL.get(int(r["season"]), str(r["season"]))}
+        for c, lbl in cols:
+            v = r[c]
+            if pd.isna(v):
+                row[lbl] = "—"; continue
+            lower = c in ("man_scored", "pass_allowed", "closest_at_release",
+                          "low_impact_official_assists")
+            if c == "avg_space_ft":
+                row[lbl] = f"{v:.1f}"
+            else:
+                rk = int((lg[c] > v).sum() + 1) if not lower else None
+                row[lbl] = f"{int(v)} ({rk})" if rk and v > 0 else f"{int(v)}"
+        rows.append(row)
+    st.caption("**Goal Anatomy** (NHL EDGE goal tracking, regular season) — raw counts, "
+               "**(rank)** league-wide that season. Defending counts are shown without a "
+               "rank (more isn't better, and they grow with ice time). Definitions are on "
+               "the Goal Anatomy tab.")
+    _show_df(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+
+def _render_team_goal_anatomy(team: str, playoffs: bool) -> None:
+    """Team profile: per-season goals for / against by type (raw counts)."""
+    df = load_goal_anatomy("teams")
+    if df.empty:
+        st.info("Goal tracking data not found.")
+        return
+    df = df[(df["team"] == team) & (df["game_type"] == ("playoff" if playoffs else "regular"))]
+    if df.empty:
+        st.info("No tracked goals for this team in this scope (tracking covers 2023-24 onward).")
+        return
+    for side, lbl in (("for", "Goals for"), ("against", "Goals against")):
+        d = df[df["side"] == side].sort_values("season", ascending=False)
+        show = d[["season"] + [c for c, _ in GA_TEAM_COLS if c in d.columns]].rename(
+            columns={**dict(GA_TEAM_COLS)})
+        show.insert(0, "Season", show.pop("season").map(lambda s: GA_INT_LABEL.get(int(s), str(s))))
+        st.caption(f"**{lbl}** — how they were built (raw counts)")
+        _show_df(show.style.format({"Avg space (ft)": "{:.1f}"}, na_rep="—"),
+                 width="stretch", hide_index=True)
+    st.caption("Definitions are on the Goal Anatomy tab. Empty-net goals excluded.")
+
+
 def render_referees() -> None:
     st.markdown(
         f"<h2 style='color:{PALETTE['text']}; margin-bottom:0.2rem;'>Referees</h2>",
@@ -10624,7 +10869,7 @@ def main() -> None:
     # render_scoped_filters), grouped with that tab's own filters but kept in sync
     # across tabs — rather than a standalone row above the tabs.
     (player_list_tab, goalie_list_tab,
-     trade_tab, teams_tab, refs_tab, meth_tab) = st.tabs(TAB_LABELS)
+     trade_tab, teams_tab, ga_tab, refs_tab, meth_tab) = st.tabs(TAB_LABELS)
     with player_list_tab:
         render_players()
     with goalie_list_tab:
@@ -10633,6 +10878,8 @@ def main() -> None:
         render_trade_analyzer()
     with teams_tab:
         render_teams()
+    with ga_tab:
+        render_goal_anatomy()
     with refs_tab:
         render_referees()
     with meth_tab:

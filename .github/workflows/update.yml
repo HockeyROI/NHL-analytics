@@ -63,6 +63,7 @@ jobs:
             Zones/raw/shifts
             Data/nhl_shot_events.csv
             NFI/Geometry_post/Data/shift_data.csv
+            GoalTracking/raw
           key: raw-v1-${{ github.run_id }}
           restore-keys: raw-v1-
 
@@ -82,6 +83,7 @@ jobs:
             Zones/raw/shifts
             Data/nhl_shot_events.csv
             NFI/Geometry_post/Data/shift_data.csv
+            GoalTracking/raw
           key: raw-v1-${{ github.run_id }}
 
       # ---- freeze completed seasons, commit ---------------------------------

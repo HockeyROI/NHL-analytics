@@ -1,0 +1,21 @@
+name: Keep Streamlit app awake
+
+# Streamlit Community Cloud sleeps apps that get no visitors for a while; the next
+# visitor then sees "get this app back up". This opens the app in a headless
+# browser every 4 hours (and wakes it if it already slept) so visitors never wait.
+on:
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python .github/scripts/keep_awake.py

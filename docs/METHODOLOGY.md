@@ -1144,3 +1144,19 @@ The full pipeline can be reproduced from the NHL API given the scripts in `NFI/s
 ---
 
 *This document reflects the methodology as of the May 2026 audit, the May 3 zone-adjustment factor swap, the June 7, 2026 single-game share-of-attack reporting convention (TZI2 itself, documented the same month, is exploratory tooling outside the public framework), the June 12, 2026 Goalie Metrics addition (NFI-GSAx, QNFS%, GQG, with Vollman Quality Starts disambiguation), and the July 8–9, 2026 on-ice shift/event boundary fix (asymmetric `(start, end]` attribution, with all on-ice outputs regenerated). Future methodology changes will increment the version stamp at the top of this document and update the locked spot-check values accordingly.*
+
+## Goal Anatomy (NHL EDGE goal tracking, added December 14, 2026)
+
+**Data:** the NHL publishes player and puck tracking for every goal (2023-24 onward): ~8 seconds before the goal at 10 frames/sec. HockeyROI fetches it per goal (`GoalTracking/scripts/01_fetch_goal_sprites.py`), rebuilds each play (`02_goal_features.py`: possession chain, passes, shot moment) and aggregates (`03_aggregate.py`) into `Data/goal_tracking_by_season/agg_{players,goalies,teams}.csv`. Empty-net goals are excluded. Tracking exists **only for goals**, so every stat describes goal plays, not all shots. All stats are **raw counts** (plus average feet of space).
+
+**Possession and passes:** a player possesses the puck when it is within 5 ft of him (fly-bys filtered); a defender holding it for 0.8 s or more ends the chain (turnover). Passes are consecutive possessions by different team-mates. Tracked passers newest-first match the official A1 ~90% and A2 ~78% of the time (the 8-second window cuts off some longer plays).
+
+**Scoring:** *defender on him* = nearest defending skater within 5 ft of the shooter at release; *wide open* = 10+ ft; *avg space* = mean distance to the nearest defender at release; *rush* = puck entered the offensive zone ≤4 s before the shot; *one-timer* = shot ≤0.1 s after receiving a pass (tips excluded); *screened* = a skater within 3 ft of the puck-to-net line; *rebound* = a team-mate's shot within 3 s before.
+
+**Playmaking:** *impact pass* = zone entry, breakout, cross-slot, a 20+ ft lateral pass in the offensive zone, or a gain of 0.02+ in location-based goal probability. *3rd/4th assists* = impact passes from the 3rd or 4th distinct passer back in the chain. *Low-impact assists* = official assists whose tracked pass was not an impact pass.
+
+**Net front:** *HD presence* = an attacking skater (not the scorer) standing in the home-plate area at release.
+
+**Defending:** *his man scored* = the defender who was nearest the scorer in the most frames of the last 1.5 s before the shot, if within 15 ft on average. *Pass allowed* = the defender nearest the passer when the pass to the scorer was released. *Closest at release* = the defender nearest the shooter at the shot. These grow with ice time, so they are context, not a rate.
+
+**Daily run:** `GoalTracking/scripts/ci_goal_tracking.py` fetches new games for the live season only, adds them to `goals_<live>.parquet` / `passes_<live>.parquet`, and rebuilds the aggregates. Completed seasons are committed and never rebuilt.

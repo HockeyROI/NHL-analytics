@@ -68,6 +68,11 @@ KEEP = {
     # Elite Context's pooled scope includes the live season by design
     "Elites/Output/elite_context/pooled_defense.csv",
     "Elites/Output/elite_context/pooled_forwards.csv",
+    # Goal Anatomy aggregates: rebuilt from the per-season goal parquets, whose
+    # completed seasons are committed and never rebuilt on CI
+    "Data/goal_tracking_by_season/agg_players.csv",
+    "Data/goal_tracking_by_season/agg_goalies.csv",
+    "Data/goal_tracking_by_season/agg_teams.csv",
 }
 # never committed from CI (header-only snapshot the app does not read)
 RESTORE_ALWAYS = {
