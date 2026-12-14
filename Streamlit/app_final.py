@@ -6248,6 +6248,9 @@ def _team_scatter_frame(season_label: str, team: str = None) -> pd.DataFrame:
                                 "NFI_pct": "NFI%", "toi_min": "TOI",
                                 "RelxG_pct": "RelxG%", "RelxG_F_pct": "RelxG-F%",
                                 "RelxG_A_pct": "RelxG-A%", **_EDGE_REN})
+    # ITI / RAPM display columns (the frame only carries the raw rapm export
+    # columns) — needed by the drill-in's ITI vs xG% team scatter.
+    base = _add_rapm_display(base)
     if team:
         base = base[base["Team"] == team]
     return base
