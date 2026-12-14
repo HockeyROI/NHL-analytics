@@ -51,15 +51,21 @@ df = allshots[
     & (allshots["period"] <= 3)
     & (allshots["goalieIdForShot"].notna())
 ].copy()
+if "xGoal_on" not in df.columns:   # on-net model not built -> GSAx-ON left blank
+    df["xGoal_on"] = np.nan
 print(f"5v5 ES reg, goalie present: {len(df):,} shots across {df['season'].nunique()} seasons")
 
 pg = (
     df.groupby(["game_id", "goalieIdForShot", "season"])
-    .agg(shots_faced=("xGoal", "size"), xG=("xGoal", "sum"), goals=("goal", "sum"))
+    .agg(shots_faced=("xGoal", "size"), xG=("xGoal", "sum"), goals=("goal", "sum"),
+         xG_on=("xGoal_on", lambda v: v.sum(min_count=1)))
     .reset_index()
     .rename(columns={"goalieIdForShot": "goalie_id"})
 )
 pg["GSAx"] = pg["xG"] - pg["goals"]
+# GSAx-ON: same games, xG from the on-net model (missed shots carry 0 —
+# a miss never tested the goalie). Goals are identical to GSAx.
+pg["GSAx_ON"] = pg["xG_on"] - pg["goals"]
 pg["goalie_name"] = ""   # filled from canonical map below
 n_pre = len(pg)
 pg = pg[pg["shots_faced"] >= MIN_SHOTS_PER_GAME]
@@ -97,7 +103,8 @@ per_game["quality"] = (per_game["GSAx"] >= 0).astype(int)
 per_season = (
     per_game.groupby(["goalie_id", "season"])
     .agg(GP=("game_id", "size"), quality_games=("quality", "sum"),
-         GSAx_total=("GSAx", "sum"))
+         GSAx_total=("GSAx", "sum"),
+         GSAx_ON_total=("GSAx_ON", lambda v: v.sum(min_count=1)))
     .reset_index()
 )
 per_season["goalie_name"] = per_season["goalie_id"].map(canon_name)
@@ -119,7 +126,8 @@ pool_data = per_game
 pooled = (
     pool_data.groupby(["goalie_id"])
     .agg(GP=("game_id", "size"), quality_games=("quality", "sum"),
-         GSAx_total=("GSAx", "sum"))
+         GSAx_total=("GSAx", "sum"),
+         GSAx_ON_total=("GSAx_ON", lambda v: v.sum(min_count=1)))
     .reset_index()
 )
 pooled["goalie_name"] = pooled["goalie_id"].map(canon_name)
@@ -136,6 +144,11 @@ print(f"\nPooled: {len(pooled)} goalies, {int(pooled['qualified'].sum())} qualif
 # ---- WRITE OUTPUTS ----
 out_per_season = OUT_DIR / "qs_gsax_per_season_2022-2026.csv"
 out_pooled = OUT_DIR / "qs_gsax_2022-2026.csv"
+# GSAx-ON goes LAST so existing columns keep their positions (the daily
+# completed-season freeze compares rows verbatim).
+_last = lambda d: d[[c for c in d.columns if c != "GSAx_ON_total"] + ["GSAx_ON_total"]]
+per_season_qual = _last(per_season_qual)
+pooled = _last(pooled)
 per_season_qual.to_csv(out_per_season, index=False)
 pooled.to_csv(out_pooled, index=False)
 print(f"\nWritten:\n  {out_per_season}\n  {out_pooled}")

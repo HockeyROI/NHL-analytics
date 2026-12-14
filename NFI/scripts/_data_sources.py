@@ -59,6 +59,9 @@ def load_shift_data(usecols=None, dtype=None) -> pd.DataFrame:
 
 # Our own per-event xG (xG/build_xg.py). Keyed (game_id, event_id).
 XG_CSV = ROOT / "xG" / "output" / "shot_xg_per_event.csv"
+# On-net xG (P(goal | reached the goalie), SOG + goals only) — feeds GSAx-ON.
+# Built by the same xG/build_xg.py run; gitignored (rebuilt every run).
+XG_ON_NET_CSV = ROOT / "xG" / "output" / "shot_xg_on_net_per_event.csv"
 
 # Our shot-event event_type -> MoneyPuck's `event` code. MoneyPuck's shots file
 # is Fenwick-only (SHOT/MISS/GOAL); blocked shots aren't in it, so we drop them.
@@ -73,7 +76,8 @@ def load_shots_mp_schema(fenwick_only: bool = True) -> pd.DataFrame:
     Emitted columns (MoneyPuck spelling):
       game_id, season (int, e.g. 20242025), isPlayoffGame (0/1), period,
       homeSkatersOnIce, awaySkatersOnIce, goalieIdForShot, shooterPlayerId,
-      event (SHOT/MISS/GOAL), goal (0/1), xGoal (our xg; 0 where unscored).
+      event (SHOT/MISS/GOAL), goal (0/1), xGoal (our xg; 0 where unscored),
+      xGoal_on (on-net xg for SHOT/GOAL, 0 for MISS; GSAx-ON).
 
     Empty-net shots keep goalieIdForShot = NaN (the defending goalie is pulled),
     so the same `goalieIdForShot.notna()` filter the MoneyPuck builders already
@@ -102,4 +106,11 @@ def load_shots_mp_schema(fenwick_only: bool = True) -> pd.DataFrame:
     xg = pd.read_csv(XG_CSV)
     out = out.merge(xg, on=["game_id", "event_id"], how="left")
     out["xGoal"] = out["xg"].fillna(0.0)
-    return out.drop(columns=["xg"])
+    out = out.drop(columns=["xg"])
+    # xGoal_on: on-net xG for SHOT/GOAL rows, 0 for misses (a miss never tests
+    # the goalie). Only present when the on-net model has been built.
+    if XG_ON_NET_CSV.exists():
+        on = pd.read_csv(XG_ON_NET_CSV).rename(columns={"xg": "xGoal_on"})
+        out = out.merge(on, on=["game_id", "event_id"], how="left")
+        out["xGoal_on"] = out["xGoal_on"].fillna(0.0)
+    return out

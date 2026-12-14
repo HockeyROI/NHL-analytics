@@ -48,11 +48,17 @@ df = allshots[
     & (allshots["isPlayoffGame"] == 1) & (allshots["period"] <= 3)
     & (allshots["goalieIdForShot"].notna())
 ].copy()
+if "xGoal_on" not in df.columns:   # on-net model not built -> GSAx-ON left blank
+    df["xGoal_on"] = np.nan
 df["season"] = df["season"].map(SEASON_LABEL)
 pg = (df.groupby(["game_id", "goalieIdForShot", "season"])
-      .agg(shots_faced=("xGoal", "size"), xG=("xGoal", "sum"), goals=("goal", "sum")).reset_index()
+      .agg(shots_faced=("xGoal", "size"), xG=("xGoal", "sum"), goals=("goal", "sum"),
+         xG_on=("xGoal_on", lambda v: v.sum(min_count=1))).reset_index()
       .rename(columns={"goalieIdForShot": "goalie_id"}))
 pg["GSAx"] = pg["xG"] - pg["goals"]
+# GSAx-ON: same games, xG from the on-net model (missed shots carry 0 —
+# a miss never tested the goalie). Goals are identical to GSAx.
+pg["GSAx_ON"] = pg["xG_on"] - pg["goals"]
 per_game = pg[pg["shots_faced"] >= MIN_SHOTS_PER_GAME].copy()
 per_game["goalie_id"] = per_game["goalie_id"].astype(int)
 per_game["quality"] = (per_game["GSAx"] >= 0).astype(int)
@@ -67,7 +73,8 @@ canon = {g: _canon.get(g, str(g)) for g in per_game["goalie_id"].unique()}
 def agg(group_cols, label=None):
     a = (per_game.groupby(group_cols)
          .agg(GP=("game_id", "size"), quality_games=("quality", "sum"),
-              GSAx_total=("GSAx", "sum")).reset_index())
+              GSAx_total=("GSAx", "sum"),
+         GSAx_ON_total=("GSAx_ON", lambda v: v.sum(min_count=1))).reset_index())
     if label is not None:
         a["season"] = label
     return a
@@ -79,7 +86,7 @@ out["goalie_name"] = out["goalie_id"].map(canon)
 out["QS_GSAx_pct"] = out["quality_games"] / out["GP"] * 100
 out["QS_GSAx_lo"] = out.apply(lambda r: wilson_lower(r["quality_games"], r["GP"]) * 100, axis=1)
 out = out[["goalie_id", "goalie_name", "season", "GP", "quality_games",
-           "GSAx_total", "QS_GSAx_pct", "QS_GSAx_lo"]]
+           "GSAx_total", "QS_GSAx_pct", "QS_GSAx_lo", "GSAx_ON_total"]]
 out = out.sort_values(["season", "QS_GSAx_pct"], ascending=[True, False]).reset_index(drop=True)
 out.to_csv(OUT_FILE, index=False)
 print(f"\nWrote {OUT_FILE} — {len(out)} rows, {out['goalie_id'].nunique()} goalies")

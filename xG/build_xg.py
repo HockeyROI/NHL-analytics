@@ -38,6 +38,10 @@ ROOT = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI
 SHOT_CSV = ROOT / "Data" / "nhl_shot_events.csv"
 MP_DIR = ROOT / "Quality_Games" / "Data" / "Money_puck"
 OUT_CSV = Path(os.environ.get("XG_OUT", ROOT / "xG" / "output" / "shot_xg_per_event.csv"))
+# On-net model: P(goal | shot reached the goalie) — SOG + goals only. Feeds GSAx-ON
+# (goalie GSAx without missed shots). Built every run alongside the Fenwick model.
+ON_NET_CSV = Path(os.environ.get("XG_ON_NET_OUT",
+                                 ROOT / "xG" / "output" / "shot_xg_on_net_per_event.csv"))
 PBP_FEAT_CSV = ROOT / "xG" / "output" / "shot_pbp_features.csv"  # xG/build_pbp_features.py
 
 NET_X = 89.0
@@ -45,7 +49,8 @@ FENWICK = ["shot-on-goal", "missed-shot", "goal"]
 REBOUND_SEC = 3.0
 
 
-def main() -> int:
+def main(on_net: bool = False, out_csv: Path = OUT_CSV) -> int:
+    print(f"=== xG build: {'ON-NET (SOG+goals)' if on_net else 'Fenwick'} -> {out_csv.name} ===")
     print("Loading shots...")
     cols = ["game_id", "event_id", "season", "period", "period_type", "time_secs",
             "event_type", "situation_code", "shooting_team_id", "home_team_id",
@@ -59,6 +64,20 @@ def main() -> int:
     # engine's 3v3 bucket showed xGF=0 despite real goals.
     s = s[s["event_type"].isin(FENWICK)
           & s["period_type"].isin(["REG", "OT"])].copy()
+    # Optional: treat MISSED tips/deflections like blocked shots (no xG event).
+    # A missed "tip" is often a point shot that barely got touched and went
+    # wide, so tips then get priced as P(goal | tip reaches the net) — on-net
+    # tips score at the same rate as other close shots. Opt-in via env var.
+    if os.environ.get("XG_DROP_MISSED_TIPS") == "1":
+        mt = (s["event_type"] == "missed-shot") & s["shot_type"].isin(["tip-in", "deflected"])
+        print(f"  XG_DROP_MISSED_TIPS: dropping {int(mt.sum()):,} missed tips/deflections")
+        s = s[~mt].copy()
+    # On-net basis — P(goal | shot reached the goalie), all shot types. Used for
+    # GSAx-ON, where Fenwick xG charges a goalie for misses he never touched.
+    if on_net:
+        n0 = len(s)
+        s = s[s["event_type"].isin(["shot-on-goal", "goal"])].copy()
+        print(f"  XG_ON_NET: kept {len(s):,} of {n0:,} (missed shots dropped)")
     s["is_goal_i"] = s["is_goal"].astype(int)
     s["abs_time"] = s["time_secs"].astype(int) + (s["period"].astype(int) - 1) * 1200
     s["shoot_home"] = s["shooting_team_id"] == s["home_team_id"]
@@ -205,11 +224,16 @@ def main() -> int:
 
     out = s[["game_id", "event_id", "xg"]].copy()
     out["xg"] = out["xg"].round(5)
-    OUT_CSV.parent.mkdir(parents=True, exist_ok=True)
-    out.to_csv(OUT_CSV, index=False)
-    print(f"\nWrote {OUT_CSV}: {len(out):,} scored Fenwick events.")
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    out.to_csv(out_csv, index=False)
+    print(f"\nWrote {out_csv}: {len(out):,} scored events.")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if os.environ.get("XG_ON_NET") == "1":          # legacy research mode: on-net only, to XG_OUT
+        raise SystemExit(main(on_net=True, out_csv=OUT_CSV))
+    rc = main(on_net=False, out_csv=OUT_CSV)
+    if rc == 0 and os.environ.get("XG_SKIP_ON_NET") != "1":
+        rc = main(on_net=True, out_csv=ON_NET_CSV)
+    raise SystemExit(rc)

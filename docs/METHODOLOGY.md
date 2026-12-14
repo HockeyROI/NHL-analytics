@@ -927,6 +927,16 @@ Don't map QGx or QNFS% to Vollman's metric, or treat any of the four as intercha
 
 **Source:** `NFI/goalie_consistency/scripts/compute_qs_gsax.py`; outputs `NFI/goalie_consistency/output/qs_gsax_2022-2026.csv` (81 goalies) and `qs_gsax_per_season_2022-2026.csv` (210 goalie-seasons). Window: four seasons, 2022-23 → 2025-26.
 
+### GSAx-ON: Goals Saved Above Expected on shots on goal (added December 14, 2026)
+
+**What it measures:** the same all-shot GSAx (5v5 ES, regular season and playoffs, empty-net excluded, same qualifying games, so GP is identical to GSAx), but the expectation comes from a second HockeyROI xG model trained **only on shots that reached the goalie** (shots on goal + goals). Missed shots carry 0 expected goals. Per game, `GSAx-ON = Σ xG_on − goals`; season and pooled totals sum the games. **GSAx-ON/60** = GSAx-ON ÷ GP, the same per-game approximation the app uses for GSAx/60 (goalies play close to full games).
+
+**Why:** standard (Fenwick) xG prices every unblocked attempt, including shots that miss the net. A goalie gets credit for misses he never had to stop, and the volume of misses is driven mostly by shooters and the defending team, not the goalie. The on-net model asks "given this shot reached you, how likely was it to go in?" Research run (regular seasons 2020-26): goalie GSAx per game year-to-year r rises from 0.10 (all-shot) to 0.22 (on-net), 0.09 → 0.23 at 5v5. Close tips that reach the net score at the same rate as other close shots. They only looked harder under Fenwick xG because many miss.
+
+**Model:** `xG/build_xg.py` now builds both models every run: the Fenwick model (`xG/output/shot_xg_per_event.csv`, unchanged) and the on-net model (`xG/output/shot_xg_on_net_per_event.csv`, gitignored, rebuilt every run). Same features and gradient-boosting setup; the on-net model trains on SOG + goals only (test AUC ≈ 0.773, calibrated: mean xG = goal rate on shots on goal).
+
+**Source:** `compute_qs_gsax.py` / `compute_qs_gsax_playoffs.py` emit `GSAx_ON_total` alongside `GSAx_total` in the same output files. It's included in the daily CI run; completed seasons stay frozen like every other family.
+
 ### QG%s / QG%b: Tiered Save%-Based Quality Starts
 
 > **App display note (July 6, 2026 d):** the Streamlit app now surfaces only the **starter** tier, labeled **sQS%** (Starter Quality Start); the backup tier (QG%b) and the starter/backup toggle were removed from the UI. The tiered build below is unchanged and still computes both `QG_pct_s` and `QG_pct_b`; the sections below document the full build.

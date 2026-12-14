@@ -219,6 +219,7 @@ _CHART_COLORS = {
     "NFI SV%": _CHART_FOURTH, "sQS%": _CHART_THIRD,
     "NFI-GSAx": _CHART_PRIMARY, "GSAx": _CHART_THIRD,
     "GSAx/60": _CHART_THIRD,
+    "GSAx-ON": _CHART_SECOND, "GSAx-ON/60": _CHART_SECOND,
     # EDGE zone-time trio (same "3rd line = brand blue" convention as NZI/DZI/OZI);
     # the other EDGE charts are single-line, so they default to orange below.
     "EDGE OZ%": _CHART_PRIMARY, "EDGE NZ%": _CHART_SECOND, "EDGE DZ%": _CHART_THIRD,
@@ -655,6 +656,8 @@ _ABBR_FULL = {
     "QG%b": "Quality Start % vs Backup-tier save% baseline",
     "GSAx": "Goals Saved Above Expected (all shots, HockeyROI xG)",
     "GSAx/60": "Goals Saved Above Expected per 60 (all shots, HockeyROI xG)",
+    "GSAx-ON": "Goals Saved Above Expected on shots ON GOAL only — xG from a model of shots that reached the goalie, so missed shots (which never tested him) don't count. More repeatable year to year than GSAx (r 0.22 vs 0.10)",
+    "GSAx-ON/60": "GSAx-ON per 60 (shots on goal only; missed shots excluded)",
     # Per-situation suite — all follow the Situation toggle (5v5/PP/PK/4v4/3v3/All)
     # Situation-driven columns (these follow the Situation filter). Listed after
     # the originals above so they override those entries with the fuller text.
@@ -8593,9 +8596,10 @@ def _goalie_trend(gid: int, qg_scope_suffix: str = "", qg_starter: bool = True) 
                      .rename(columns={"QNFS_pct": "QNFG%"}))
     s = load_qs_by_season()
     if not s.empty:
-        _scols = [c for c in ("QS_GSAx_pct", "GSAx_total") if c in s.columns]
+        _scols = [c for c in ("QS_GSAx_pct", "GSAx_total", "GSAx_ON_total") if c in s.columns]
         parts.append(s[s["goalie_id"] == gid][["season"] + _scols]
-                     .rename(columns={"QS_GSAx_pct": "QG%", "GSAx_total": "GSAx"}))
+                     .rename(columns={"QS_GSAx_pct": "QG%", "GSAx_total": "GSAx",
+                                      "GSAx_ON_total": "GSAx-ON"}))
     t = load_qg_tiered_by_season(qg_scope_suffix)
     if not t.empty and qg_col in t.columns:
         parts.append(t[t["goalie_id"] == gid][["season", qg_col]]
@@ -8626,6 +8630,9 @@ def _goalie_trend(gid: int, qg_scope_suffix: str = "", qg_starter: bool = True) 
     if "GSAx" in base.columns:
         _gpn = pd.to_numeric(base["GP"], errors="coerce")
         base["GSAx/60"] = np.where(_gpn > 0, base["GSAx"] / _gpn, np.nan)
+    if "GSAx-ON" in base.columns:
+        _gpn = pd.to_numeric(base["GP"], errors="coerce")
+        base["GSAx-ON/60"] = np.where(_gpn > 0, base["GSAx-ON"] / _gpn, np.nan)
     return base.sort_values("season").reset_index(drop=True)
 
 
@@ -8651,6 +8658,12 @@ def _goalie_season_ranks(gid: int, qg_scope_suffix: str = "", qg_starter: bool =
                                       pd.to_numeric(_d.get("GSAx_total"), errors="coerce")
                                       / pd.to_numeric(_d.get("GP"), errors="coerce"), np.nan)),
          "_mp60", "GSAx/60", "GP", 25),
+        (load_qs_by_season, "GSAx_ON_total", "GSAx-ON", "GP", 25),
+        (lambda: load_qs_by_season().assign(
+            _on60=lambda _d: np.where(pd.to_numeric(_d.get("GP"), errors="coerce") > 0,
+                                      pd.to_numeric(_d.get("GSAx_ON_total"), errors="coerce")
+                                      / pd.to_numeric(_d.get("GP"), errors="coerce"), np.nan)),
+         "_on60", "GSAx-ON/60", "GP", 25),
         (lambda: load_qg_tiered_by_season(qg_scope_suffix), qg_col, qg_label, "GP", 25),
     ):
         df = loader()
@@ -8690,6 +8703,7 @@ def _goalie_profile_table(gid: int, qg_scope_suffix: str = "", qg_starter: bool 
     if trend.empty:
         return pd.DataFrame(), trend, []
     metric_cols = [c for c in ("NFI-GSAx", "NFI-GSAx/60", "GSAx", "GSAx/60",
+                   "GSAx-ON", "GSAx-ON/60",
                    "NFI SV%", "QNFG%", "QG%", qg_label) if c in trend.columns]
     has_gp = "GP" in trend.columns and trend["GP"].notna().any()
     ranks = _goalie_season_ranks(gid, qg_scope_suffix, qg_starter)
@@ -8697,7 +8711,8 @@ def _goalie_profile_table(gid: int, qg_scope_suffix: str = "", qg_starter: bool 
           "QNFG%": lambda v: f"{v:.1f}%", "QG%": lambda v: f"{v:.1f}%",
           qg_label: lambda v: f"{v:.1f}%",
           "NFI-GSAx": lambda v: f"{v:+.1f}", "GSAx": lambda v: f"{v:+.1f}",
-          "GSAx/60": lambda v: f"{v:+.3f}"}
+          "GSAx/60": lambda v: f"{v:+.3f}",
+          "GSAx-ON": lambda v: f"{v:+.1f}", "GSAx-ON/60": lambda v: f"{v:+.3f}"}
     rows = []
     for _, r in trend.iterrows():
         ssn = int(r["season"])
@@ -8811,6 +8826,12 @@ def load_gsax_league_avg() -> dict:
             out[(ss, "GSAx")] = float(gt.mean())
             m = gt.notna() & (gp > 0)
             out[(ss, "GSAx/60")] = float(gt[m].sum() / gp[m].sum()) if m.any() and gp[m].sum() > 0 else np.nan
+            if "GSAx_ON_total" in st_.columns:
+                go = pd.to_numeric(st_["GSAx_ON_total"], errors="coerce")
+                out[(ss, "GSAx-ON")] = float(go.mean())
+                mo = go.notna() & (gp > 0)
+                out[(ss, "GSAx-ON/60")] = (float(go[mo].sum() / gp[mo].sum())
+                                           if mo.any() and gp[mo].sum() > 0 else np.nan)
     return out
 
 
@@ -8899,8 +8920,8 @@ def _goalie_gsax_bar(row, qg_scope_suffix: str = "") -> None:
         line = alt.Chart(cuts).mark_rule(color=_CHART_THIRD, strokeDash=[4, 4]).encode(y="y:Q")
         return (bars + line).properties(width=320, height=300)
 
-    total = _panel(["NFI-GSAx", "GSAx"], "GSAx vs starter avg (total)", ".2f")
-    per60 = _panel(["NFI-GSAx/60", "GSAx/60"], "GSAx vs starter avg (/60)", ".3f")
+    total = _panel(["NFI-GSAx", "GSAx", "GSAx-ON"], "GSAx vs starter avg (total)", ".2f")
+    per60 = _panel(["NFI-GSAx/60", "GSAx/60", "GSAx-ON/60"], "GSAx vs starter avg (/60)", ".3f")
     panels = [p for p in (total, per60) if p is not None]
     if not panels:
         return
@@ -8915,7 +8936,8 @@ def _goalie_gsax_bar(row, qg_scope_suffix: str = "") -> None:
             f"<div style='color:{_CHART_THIRD}; font-size:0.85rem; margin:0.1rem 0 0.4rem;'>"
             f"<b>Starter-tier (top-{_GSAX_STARTER_N} GP) average GSAx, {row['Season']}</b> "
             f"— NFI {_fmt('NFI-GSAx', 'NFI-GSAx/60')}; "
-            f"MP {_fmt('GSAx', 'GSAx/60')} (the blue baseline).</div>",
+            f"all-shot {_fmt('GSAx', 'GSAx/60')}; on-net {_fmt('GSAx-ON', 'GSAx-ON/60')} "
+            f"(the blue baseline).</div>",
             unsafe_allow_html=True)
         _sqs_bl = load_qg_starter_baseline(qg_scope_suffix).get(_ssn)
         if _sqs_bl is not None:
@@ -8992,7 +9014,8 @@ def _render_goalie_profile(gid: int, qg_scope_suffix: str = "", qg_starter: bool
     # (1) One-year diverging bars: consistency+SV% (vs 50% / league-avg save%) and
     # GSAx (total + per-60, vs 0) — each on its own chart with blue cut-off lines.
     _bar_cols = [c for c in ("QNFG%", "QG%", qg_label, "NFI SV%", "NFI-GSAx",
-                 "GSAx", "NFI-GSAx/60", "GSAx/60") if c in trend.columns]
+                 "GSAx", "GSAx-ON", "NFI-GSAx/60", "GSAx/60", "GSAx-ON/60")
+                 if c in trend.columns]
     if _bar_cols:
         _bt = trend.dropna(subset=_bar_cols, how="all")
         if not _bt.empty:
@@ -9020,15 +9043,15 @@ def _render_goalie_profile(gid: int, qg_scope_suffix: str = "", qg_starter: bool
 
     # (3) GSAx over time — NFI-GSAx (net-front) vs GSAx (all-shot),
     # shown both per-60 and cumulative.
-    _gs60 = [c for c in ("NFI-GSAx/60", "GSAx/60") if c in trend.columns]
+    _gs60 = [c for c in ("NFI-GSAx/60", "GSAx/60", "GSAx-ON/60") if c in trend.columns]
     if _gs60:
         _v = pd.concat([trend[c] for c in _gs60], ignore_index=True).tolist()
-        _gchart("GSAx per 60 over time (NFI-GSAx/60 vs GSAx/60)", _gs60, trend,
+        _gchart("GSAx per 60 over time (NFI-GSAx/60, GSAx/60, GSAx-ON/60)", _gs60, trend,
                 ydomain=_tight_domain(_v, min_pad=0.05))
-    _gsc = [c for c in ("NFI-GSAx", "GSAx") if c in trend.columns]
+    _gsc = [c for c in ("NFI-GSAx", "GSAx", "GSAx-ON") if c in trend.columns]
     if _gsc:
         _v = pd.concat([trend[c] for c in _gsc], ignore_index=True).tolist()
-        _gchart("GSAx cumulative over time (NFI-GSAx vs GSAx)", _gsc, trend,
+        _gchart("GSAx cumulative over time (NFI-GSAx, GSAx, GSAx-ON)", _gsc, trend,
                 ydomain=_tight_domain(_v, min_pad=1.0))
 
 
@@ -9095,12 +9118,14 @@ def _pool_goalie_seasons(seasons: tuple) -> tuple:
                     _maxgp=("GP", "max"))
         if "GSAx_total" in b.columns:
             _agg["GSAx"] = ("GSAx_total", "sum")   # all-shot GSAx pools additively
+        if "GSAx_ON_total" in b.columns:
+            _agg["GSAx-ON"] = ("GSAx_ON_total", "sum")   # on-net GSAx pools additively
         g = b.groupby(["goalie_id", "goalie_name"]).agg(**_agg).reset_index()
         g["QS_GSAx_pct"] = g["_q"] / g["GP_qs"] * 100
         g["QS_GSAx_lo"] = g.apply(lambda r: _wilson(r["_q"], r["GP_qs"], True) * 100, axis=1)
         g["qual_qs"] = g["_maxgp"] >= 25
         qs = g[[c for c in ["goalie_id", "goalie_name", "GP_qs", "QS_GSAx_pct",
-                            "QS_GSAx_lo", "GSAx", "qual_qs"] if c in g.columns]]
+                            "QS_GSAx_lo", "GSAx", "GSAx-ON", "qual_qs"] if c in g.columns]]
     return nfi, qn, qs
 
 
@@ -9189,8 +9214,8 @@ def render_goalies() -> None:
         qn = (q[["goalie_id", "goalie_name", "GP", "QNFS_pct", "QNFS_lo", "QNFS_hi"]]
               .rename(columns={"GP": "GP_qn"}) if not q.empty else pd.DataFrame())
         s = load_qs_playoffs()
-        qs = (s[[c for c in ["goalie_id", "goalie_name", "GP", "QS_GSAx_pct", "QS_GSAx_lo", "GSAx_total"] if c in s.columns]]
-              .rename(columns={"GP": "GP_qs", "GSAx_total": "GSAx"}) if not s.empty else pd.DataFrame())
+        qs = (s[[c for c in ["goalie_id", "goalie_name", "GP", "QS_GSAx_pct", "QS_GSAx_lo", "GSAx_total", "GSAx_ON_total"] if c in s.columns]]
+              .rename(columns={"GP": "GP_qs", "GSAx_total": "GSAx", "GSAx_ON_total": "GSAx-ON"}) if not s.empty else pd.DataFrame())
         t = load_qg_tiered_playoffs(qg_scope_suffix)
         qgt = (t[["goalie_id", "goalie_name", "GP", "QG_pct_s", "QG_pct_b"]]
               .rename(columns={"GP": "GP_qg"}) if not t.empty else pd.DataFrame())
@@ -9203,8 +9228,8 @@ def render_goalies() -> None:
         qn = (q[[c for c in ["goalie_id", "goalie_name", "GP", "QNFS_pct", "QNFS_lo", "QNFS_hi", "qualified"] if c in q.columns]]
               .rename(columns={"GP": "GP_qn", "qualified": "qual_qn"}) if not q.empty else pd.DataFrame())
         s = load_qs_pooled()
-        qs = (s[[c for c in ["goalie_id", "goalie_name", "GP", "QS_GSAx_pct", "QS_GSAx_lo", "GSAx_total", "qualified"] if c in s.columns]]
-              .rename(columns={"GP": "GP_qs", "GSAx_total": "GSAx", "qualified": "qual_qs"}) if not s.empty else pd.DataFrame())
+        qs = (s[[c for c in ["goalie_id", "goalie_name", "GP", "QS_GSAx_pct", "QS_GSAx_lo", "GSAx_total", "GSAx_ON_total", "qualified"] if c in s.columns]]
+              .rename(columns={"GP": "GP_qs", "GSAx_total": "GSAx", "GSAx_ON_total": "GSAx-ON", "qualified": "qual_qs"}) if not s.empty else pd.DataFrame())
         t = load_qg_tiered_pooled(qg_scope_suffix)  # keep EVERY goalie; qualification gates ranking only
         qgt = (t[[c for c in ["goalie_id", "goalie_name", "GP", "QG_pct_s", "QG_pct_b", "qualified"] if c in t.columns]]
                .rename(columns={"GP": "GP_qg", "qualified": "qual_qg"}) if not t.empty else pd.DataFrame())
@@ -9218,8 +9243,8 @@ def render_goalies() -> None:
         qn = (q0[q0["season"] == sk][[c for c in ["goalie_id", "goalie_name", "GP", "QNFS_pct", "QNFS_lo", "QNFS_hi", "qualified"] if c in q0.columns]]
               .rename(columns={"GP": "GP_qn", "qualified": "qual_qn"}) if (not q0.empty and sk) else pd.DataFrame())
         s0 = load_qs_by_season()
-        qs = (s0[s0["season"] == sk][[c for c in ["goalie_id", "goalie_name", "GP", "QS_GSAx_pct", "QS_GSAx_lo", "GSAx_total", "qualified"] if c in s0.columns]]
-              .rename(columns={"GP": "GP_qs", "GSAx_total": "GSAx", "qualified": "qual_qs"}) if (not s0.empty and sk) else pd.DataFrame())
+        qs = (s0[s0["season"] == sk][[c for c in ["goalie_id", "goalie_name", "GP", "QS_GSAx_pct", "QS_GSAx_lo", "GSAx_total", "GSAx_ON_total", "qualified"] if c in s0.columns]]
+              .rename(columns={"GP": "GP_qs", "GSAx_total": "GSAx", "GSAx_ON_total": "GSAx-ON", "qualified": "qual_qs"}) if (not s0.empty and sk) else pd.DataFrame())
         t0 = load_qg_tiered_by_season(qg_scope_suffix)
         qgt = (t0[t0["season"] == sk][[c for c in ["goalie_id", "goalie_name", "GP", "QG_pct_s", "QG_pct_b", "qualified"] if c in t0.columns]]
                .rename(columns={"GP": "GP_qg", "qualified": "qual_qg"}) if (not t0.empty and sk) else pd.DataFrame())
@@ -9261,6 +9286,9 @@ def render_goalies() -> None:
     if "GSAx" in base.columns:
         _gpn = pd.to_numeric(base["GP"], errors="coerce")
         base["GSAx/60"] = np.where(_gpn > 0, base["GSAx"] / _gpn, np.nan)
+    if "GSAx-ON" in base.columns:
+        _gpn = pd.to_numeric(base["GP"], errors="coerce")
+        base["GSAx-ON/60"] = np.where(_gpn > 0, base["GSAx-ON"] / _gpn, np.nan)
     _gid_of = dict(zip(base["Goalie"], base["goalie_id"]))   # name → id for drill-in
 
     c1, c2, c3, c4 = st.columns([1.8, 1.1, 1.1, 0.9])
@@ -9389,6 +9417,7 @@ def render_goalies() -> None:
                             na_position="last").reset_index(drop=True)
 
     cols = ["Goalie", "Team", "GP", "NFI-GSAx/60", "GSAx/60", "GSAx",
+            "GSAx-ON/60", "GSAx-ON",
             "NFI SV%", "QNFG%", "QG%", _qg_label]
     disp = base[[c for c in cols if c in base.columns]].copy()
 
@@ -9399,6 +9428,10 @@ def render_goalies() -> None:
         fmt["GSAx/60"] = lambda x: "—" if pd.isna(x) else f"{x:+.3f}"
     if "GSAx" in disp:
         fmt["GSAx"] = lambda x: "—" if pd.isna(x) else f"{x:+.1f}"
+    if "GSAx-ON/60" in disp:
+        fmt["GSAx-ON/60"] = lambda x: "—" if pd.isna(x) else f"{x:+.3f}"
+    if "GSAx-ON" in disp:
+        fmt["GSAx-ON"] = lambda x: "—" if pd.isna(x) else f"{x:+.1f}"
     if "NFI SV%" in disp:
         fmt["NFI SV%"] = lambda x: "—" if pd.isna(x) else f"{x * 100:.1f}%"
     for c in ("QNFG%", "QG%", "QG (95% lower)", _qg_label):
@@ -9415,6 +9448,7 @@ def render_goalies() -> None:
     # source, same floor, and consistent with the drill-in's per-metric ranks.
     _metric_qual = {"NFI-GSAx/60": "qual_gsax", "NFI SV%": "qual_gsax",
                      "GSAx/60": "qual_qs", "GSAx": "qual_qs",
+                     "GSAx-ON/60": "qual_qs", "GSAx-ON": "qual_qs",
                      "QNFG%": "qual_qn", "QG%": "qual_qs", _qg_label: "qual_qg"}
     for _m, _qc in _metric_qual.items():
         if _m not in disp.columns or _qc not in base.columns:
@@ -9444,6 +9478,9 @@ def render_goalies() -> None:
     st.caption("**GSAx** = all-shot goals-saved-above-expected (HockeyROI xG; total, and "
                "per-60) — the all-shot counterpart to net-front **NFI-GSAx**; ranked on the "
                "same shot-qualified cohort.")
+    st.caption("**GSAx-ON** = GSAx on shots **on goal** only — missed shots never tested "
+               "the goalie, so they're left out (xG from a model of shots that reached the "
+               "net). Same games as GSAx; more repeatable year to year.")
     if not playoffs:
         _bar_txt = ("that season's" if not (is_pooled or is_2yr)
                     else f"each season's ({'2-season pool' if is_2yr else '4-season pool'})")
