@@ -17,7 +17,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8474593.0,20242025,playoff,Jacob Markstrom,NJD,16,7,3,3,6,2,1,12,3
 8474593.0,20242025,regular,Jacob Markstrom,NJD,119,33,39,14,19,11,16,43,8
 8474593.0,20252026,regular,Jacob Markstrom,NJD,130,41,44,26,25,20,16,57,7
-8474593.0,20262027,regular,Jacob Markstrom,FLA,52,15,20,11,10,5,3,22,4
+8474593.0,20262027,regular,Jacob Markstrom,FLA,52,15,20,11,10,6,3,22,3
 8474596.0,20232024,regular,Jake Allen,NJD,112,33,37,19,23,17,15,48,8
 8474596.0,20242025,regular,Jake Allen,NJD,77,26,23,14,16,18,15,22,4
 8474596.0,20252026,regular,Jake Allen,NJD,99,21,33,24,23,19,9,39,6
@@ -277,7 +277,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8479979.0,20242025,regular,Jake Oettinger,DAL,146,37,49,30,38,21,27,59,9
 8479979.0,20252026,playoff,Jake Oettinger,DAL,19,5,3,4,3,4,2,6,2
 8479979.0,20252026,regular,Jake Oettinger,DAL,137,41,52,30,34,17,15,63,9
-8479979.0,20262027,regular,Jake Oettinger,DAL,50,17,7,9,17,7,4,19,1
+8479979.0,20262027,regular,Jake Oettinger,DAL,53,18,7,10,19,7,4,20,2
 8480022.0,20262027,regular,Michael DiPietro,BOS,22,9,6,3,5,1,5,10,0
 8480045.0,20232024,regular,Ukko-Pekka Luukkonen,BUF,130,39,39,24,32,11,19,61,5
 8480045.0,20242025,regular,Ukko-Pekka Luukkonen,BUF,168,49,50,30,33,28,22,81,7
@@ -306,7 +306,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8480313.0,20242025,playoff,Logan Thompson,WSH,23,7,4,3,4,1,3,13,3
 8480313.0,20242025,regular,Logan Thompson,WSH,103,29,41,14,26,12,19,47,5
 8480313.0,20252026,regular,Logan Thompson,WSH,138,44,39,23,37,17,22,61,4
-8480313.0,20262027,regular,Logan Thompson,WSH,63,23,19,5,16,8,10,23,1
+8480313.0,20262027,regular,Logan Thompson,WSH,64,24,19,5,16,8,10,24,1
 8480382.0,20232024,playoff,Alexandar Georgiev,COL,32,13,7,7,7,4,4,14,0
 8480382.0,20232024,regular,Alexandar Georgiev,COL,182,46,40,32,39,30,33,76,9
 8480382.0,20242025,regular,Alexandar Georgiev,SJS,165,53,41,43,42,23,14,61,10
@@ -418,7 +418,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8482982.0,20232024,regular,Jet Greaves,CBJ,30,7,8,7,7,4,4,15,2
 8482982.0,20242025,regular,Jet Greaves,CBJ,21,10,9,4,2,4,1,9,1
 8482982.0,20252026,regular,Jet Greaves,CBJ,142,50,49,21,23,13,16,73,10
-8482982.0,20262027,regular,Jet Greaves,CBJ,49,15,17,13,12,4,7,21,6
+8482982.0,20262027,regular,Jet Greaves,CBJ,49,15,17,13,12,5,7,21,6
 8483114.0,20252026,regular,Thomas Milic,WPG,8,4,2,1,1,1,0,3,0
 8483530.0,20242025,regular,Jaxson Stauber,UTA,17,9,5,1,3,2,2,6,1
 8483532.0,20242025,regular,Clay Stevenson,WSH,5,0,2,2,2,1,0,3,0
