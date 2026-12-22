@@ -20,7 +20,7 @@ is identical. (Current window: 2023-24, 2024-25, 2025-26.)
 | 2 | `Zones/2026-09/rapm/build_stints.py` | `rapm/stints.parquet` | 5v5 stints for the window |
 | 3 | `Zones/2026-09/rapm/build_matrix.py` | `rapm/matrix/` | design matrix + `players.csv` |
 | 4 | `Zones/2026-09/rapm/fit_rapm.py --targets doorstep,cg --boot 200` | `doorstep/`, `cg/` (`beta.npy`, `boot_betas.npy`, `player_rapm*.csv`) | the two NFI/cG fits + bootstrap |
-| 5 | `Zones/2026-09/iti/build_iti.py --seasons <window> --anchor keep --boot 200` then `iti/finalize_iti.py` | `iti/player_iti.csv` | ITI (anchor kept) + net CIs |
+| 5 | `Zones/2026-09/rapm/tzi_allstints/tzi_allstints.py fit` (zone time per stint) then `Zones/2026-09/iti/fit_iti.py` | `iti/player_iti_all.csv`, `iti/player_iti.csv` | ITI (anchor kept, time-since-faceoff start control) + net CIs. Not `finalize_iti.py` (superseded) |
 | 6 | `Zones/2026-09/iti/collinearity_flags.py` | `iti/collinearity_flags.csv` | 65% linemate-share flag |
 | 7 | `rapm/build_rapm_exports.py` | `rapm/output/player_rapm_5v5.csv`, `README.md` | the published export (read-only on steps 1–6) |
 

@@ -33,10 +33,14 @@ For each family there are three measures:
   on the *opponent's* rate, where lower is better, so it is sign-flipped).
 - **Net = A + S, with its 95% interval summed within each of the 200 game bootstrap
   resamples** — not by adding the two separate intervals. (Same method as
-  `iti/finalize_iti.py`; see `Zones/2026-09/rapm/docs_draft/methodology_rapm_DRAFT.md`.)
+  `iti/fit_iti.py`; see `Zones/2026-09/rapm/docs_draft/methodology_rapm_DRAFT.md`.)
 - Intervals are bootstrap percentiles (2.5 / 97.5) over 200 game resamples with α
   fixed at its cross-validated value. Bootstrap is the only interval method for RAPM
   coefficients (Wilson is for true proportions, Poisson for count rates).
+- **ITI zone-start control (since 2026-12-22):** the location of the last 5v5 faceoff and the
+  time since it (up to 60 s), not just whether the stint began at a faceoff. The earlier
+  control missed the ice time after the first line change and flattered players with heavy
+  offensive-zone starts. NFI RAPM and cG RAPM still use the stint-start control.
 - Units: NFI RAPM and cG RAPM are per-60 rates; ITI is offensive-zone seconds per 60
   minutes of zone-assigned 5v5 time.
 

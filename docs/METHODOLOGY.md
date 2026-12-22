@@ -583,6 +583,13 @@ ITI measures a player's own effect on 5v5 zone time, controlling for teammates, 
 - **ITI-S (suppression):** the effect on the opponent's offensive-zone seconds per 60, sign-flipped so that positive is better.
 - **ITI (net) = ITI-A + ITI-S.** Its 95% interval comes from summing A and S **within each bootstrap resample**, not from adding the two separate intervals.
 
+**Update 2026-12-22: time-since-faceoff zone-start control (`iti/fit_iti.py`, the published version).**
+- **Problem:** the start control tagged only the stint that begins at a faceoff. Stints split at every line change, so the ice time after the first change counted as on-the-fly, although the puck stays tilted toward the faceoff zone for about 60 seconds. Players with heavy offensive-zone starts were flattered.
+- **Fix:** each stint is controlled by the zone of the last 5v5 faceoff and the time since it, in bins of 0-3, 3-6, 6-10, 10-15, 15-20, 20-30, 30-45 and 45-60 seconds. The base is more than 60 seconds, or no 5v5 faceoff in the run of play. Control columns aren't penalised. Zone time, player columns and alpha (1e5) are unchanged.
+- **Effect:** Spearman with the previous ITI is 0.97 (forwards) and 0.98 (defence). The correlation between ITI and OZ start share falls from 0.20 to 0.03 for forwards and from 0.42 to 0.31 for defence. Held-out R2 rises from 16.5% to 19.0%, nearly all of it from the controls rather than the players.
+- **Split-half reliability:** 0.33 forwards / 0.54 defence, against 0.35 / 0.60 before. With OZ start share removed from both, it is 0.33 / 0.49 against 0.32 / 0.51, so most of the drop is repeatable deployment, not lost player signal.
+- The construction notes, gates and sensitivity results below describe the previous control (archived in `iti/superseded_stint_start_control/`). NFI RAPM and cG RAPM still use the stint-start control.
+
 **Construction:**
 - **Re-runnable builder:** `Zones/2026-09/iti/build_iti.py` takes a `--seasons` window (default 2023-24 to 2025-26), so it can be re-run monthly. Shift and play-by-play JSON come from the existing caches; games without a usable shift chart are logged and skipped, with no fetching.
 - **Inputs:** the same stints, design matrix, controls and estimation as the all-stints TZI model (subsections 3–5 above): CV by game, sklearn validation, 200 game resamples and a 500-minute reporting threshold.
