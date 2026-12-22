@@ -22,13 +22,14 @@ visible; a metric is blank when the player had no shift of that kind.
 
 Output: Zones/output/zone_index_by_game/{season}.parquet
   player_id, game_id, OZI, DZI, NZI, TZI, n_oz, n_dz, n_nz
-Needs the local raw PBP + shift cache (Zones/raw), like the season index -- run
-it in the local refresh after build_zone_index100.py.
+Needs the raw PBP + shift cache (Zones/raw), like the season index -- run after
+build_zone_index100.py. `--live` rebuilds only the live season (the daily job).
 """
 from __future__ import annotations
 
 import csv
 import json
+import sys
 from collections import defaultdict
 
 import pandas as pd
@@ -55,7 +56,7 @@ def game_raw(b):
     return out
 
 
-def main():
+def main(seasons=SEASONS):
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     meta = {int(k): v for k, v in json.load(open(zv.PLAYER_META)).items()}
 
@@ -67,10 +68,10 @@ def main():
     games = defaultdict(list)
     with open(zv.GAME_IDS) as f:
         for r in csv.DictReader(f):
-            if r["season"] in SEASONS and r["game_type"] == "regular":
+            if r["season"] in seasons and r["game_type"] == "regular":
                 games[r["season"]].append(int(r["game_id"]))
 
-    for season in SEASONS:
+    for season in seasons:
         season_bucket = defaultdict(lambda: {"shifts": 0, "lost_shifts": 0, "total_sec": 0.0,
                                              "oz_sec": 0.0, "dz_sec": 0.0, "nz_sec": 0.0})
         season_gp = defaultdict(int)
@@ -126,4 +127,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main([LIVE] if "--live" in sys.argv else SEASONS)

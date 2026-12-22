@@ -70,6 +70,8 @@ jobs:
       # ---- full pipeline -----------------------------------------------------
       - name: Full pipeline (sync new games, xG, every family)
         id: pipeline
+        env:
+          PIPELINE_FAILURES: /tmp/pipeline_failures.txt
         run: python NFI/scripts/ci_run_pipeline.py 1 ${{ inputs.sync_only && '2' || '' }}
 
       # Save even when a later step failed: the raw sync (especially a
@@ -110,3 +112,15 @@ jobs:
           git push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # An outside feed broke but everything else was published above. Fail the
+      # run now so it is noticed.
+      - name: Report feeds that failed
+        if: ${{ !inputs.sync_only }}
+        run: |
+          if [ -s /tmp/pipeline_failures.txt ]; then
+            while read -r f || [ -n "$f" ]; do
+              echo "::error::$f failed - its data was not updated (everything else was)"
+            done < /tmp/pipeline_failures.txt
+            exit 1
+          fi

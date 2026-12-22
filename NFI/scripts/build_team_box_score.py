@@ -1,122 +1,151 @@
 #!/usr/bin/env python3
-"""Team box-score + special-teams stats from the NHL Stats REST API (in-house pull).
+"""Team box score + special teams for the live season, summed from game sheets.
 
-Pulls the public NHL team stats reports per (season, game_type) and merges them
-into one per-(team, season, game_type) table:
-  summary   -> GF, GA, points, wins/losses, PP%/PK% (official), faceoffWinPct
-  powerplay -> PP goals for, PP opportunities, SH goals against (on the PP)
-  penaltykill -> PK%, PP goals against, times shorthanded, SH goals for
-  realtime  -> hits, blockedShots, takeaways, giveaways, shots, empty-net goals
+The NHL Stats REST team reports this used to pull now answer HTTP 400
+"Unsupported request (SEASON)", so the live season is summed game by game from:
 
-Unlike aggregating the skater box (Data/box_score_skaters.csv), these are the
-league's OWN team totals, so a mid-season trade doesn't smear a player's
-season line across a "EDM,COL" pseudo-team.
+  api-web gamecenter/{id}/right-rail  the NHL's official team game stats:
+      shots, PP goals / opportunities, hits, blocks, takeaways, giveaways, faceoffs
+  Zones/raw/pbp/{id}.json             goals for/against (no shootout goals, like
+      the NHL's team totals), empty-net and short-handed goals
+  api-web standings                   W / L / OTL / points
 
-teamId -> triCode from the /team meta endpoint; ARI folded into UTA for
-franchise continuity (matches the rest of the app).
+Game sheets are cached in GoalTracking/raw/_team_game_stats/ (gitignored, and
+inside a folder the daily job already carries between runs), so a run fetches
+only new games. Completed seasons are kept exactly as they are in the file.
+ppTimeOnIcePerGame has no live source and is left blank (not used by the app).
 
 Output: Data/team_box_score.csv
 """
 import json
 import os
-import time
-import urllib.parse
-import urllib.request
+import sys
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pandas as pd
 
-ROOT = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI"))
+from build_box_pbp_per_game import _strength
+from build_box_score import API, GAME_IDS, ROOT, get
+
 OUT = ROOT / "Data" / "team_box_score.csv"
-BASE = "https://api.nhle.com/stats/rest/en/team"
-SEASONS = ["20202021", "20212022", "20222023", "20232024", "20242025", "20252026", "20262027"]
-GAME_TYPES = {"regular": 2, "playoff": 3}
-HDRS = {"User-Agent": "Mozilla/5.0 (HockeyROI team box-score pull)"}
-
-# fields to keep per report (teamId always kept for the merge)
-KEEP = {
-    "summary": ["gamesPlayed", "goalsFor", "goalsAgainst", "points", "wins",
-                "losses", "otLosses", "powerPlayPct", "penaltyKillPct",
-                "faceoffWinPct", "shotsForPerGame", "shotsAgainstPerGame"],
-    "powerplay": ["powerPlayGoalsFor", "ppOpportunities", "shGoalsAgainst",
-                  "ppNetGoals", "ppTimeOnIcePerGame"],
-    "penaltykill": ["penaltyKillPct", "ppGoalsAgainst", "timesShorthanded",
-                    "shGoalsFor", "pkNetGoals"],
-    "realtime": ["hits", "blockedShots", "takeaways", "giveaways", "shots",
-                 "emptyNetGoals"],
-}
+PBP_DIR = ROOT / "Zones" / "raw" / "pbp"
+CACHE = ROOT / "GoalTracking" / "raw" / "_team_game_stats"
+GAME_TYPES = {"02": "regular", "03": "playoff"}
+SIMPLE = {"sog": "shots", "hits": "hits", "blockedShots": "blockedShots",
+          "takeaways": "takeaways", "giveaways": "giveaways"}
 
 
-def _fetch(report, season, gt_id):
-    rows, start, limit = [], 0, 100
-    while True:
-        exp = f"seasonId={season} and gameTypeId={gt_id}"
-        url = (f"{BASE}/{report}?isAggregate=false&isGame=false&start={start}"
-               f"&limit={limit}&cayenneExp={urllib.parse.quote(exp)}")
-        try:
-            req = urllib.request.Request(url, headers=HDRS)
-            r = json.load(urllib.request.urlopen(req, timeout=25))
-        except Exception as e:
-            print(f"    {report} {season} gt{gt_id} start{start}: {e}")
-            break
-        data = r.get("data", [])
-        rows.extend(data)
-        if len(data) < limit:
-            break
-        start += limit
-        time.sleep(0.3)
-    return rows
+def game_sheet(gid):
+    fp = CACHE / f"{gid}.json"
+    if fp.exists():
+        return json.loads(fp.read_text())
+    stats = get(f"{API}/gamecenter/{gid}/right-rail").get("teamGameStats")
+    if not stats:
+        raise RuntimeError(f"no team game stats for {gid}")
+    fp.write_text(json.dumps(stats))
+    return stats
 
 
-def _team_map():
-    """teamId -> triCode (current tricode). ARI folded into UTA downstream."""
-    req = urllib.request.Request(f"{BASE}", headers=HDRS)
-    d = json.load(urllib.request.urlopen(req, timeout=25)).get("data", [])
-    return {int(r["id"]): r["triCode"] for r in d if r.get("id") and r.get("triCode")}
+def game_rows(gid):
+    """[(team, {stat: value}), ...] for one game; None if it isn't final."""
+    fp = PBP_DIR / f"{gid}.json"
+    if not fp.exists():
+        return None
+    pbp = json.loads(fp.read_text())
+    if pbp.get("gameState") not in ("OFF", "FINAL"):
+        return None
+    side = {"away": defaultdict(int), "home": defaultdict(int)}
+    for s in game_sheet(gid):
+        for k, o in (("away", "home"), ("home", "away")):
+            v, cat = s[f"{k}Value"], s["category"]
+            if cat in SIMPLE:
+                side[k][SIMPLE[cat]] += int(v)
+                if cat == "sog":
+                    side[o]["_sa"] += int(v)
+            elif cat == "powerPlay":
+                g, n = (int(x) for x in str(v).split("/"))
+                side[k]["powerPlayGoalsFor"] += g
+                side[k]["ppOpportunities"] += n
+                side[o]["ppGoalsAgainst"] += g
+                side[o]["timesShorthanded"] += n
+            elif cat == "faceoffWins":
+                w, n = (int(x) for x in str(v).split("/"))
+                side[k]["_fow"] += w
+                side[k]["_fo"] += n
+    home_id = pbp["homeTeam"]["id"]
+    for p in pbp.get("plays", []):
+        if (p.get("typeDescKey") != "goal"
+                or (p.get("periodDescriptor") or {}).get("periodType") == "SO"):
+            continue
+        own_home = p["details"]["eventOwnerTeamId"] == home_id
+        k, o = ("home", "away") if own_home else ("away", "home")
+        side[k]["goalsFor"] += 1
+        side[o]["goalsAgainst"] += 1
+        code = str(p.get("situationCode") or "").zfill(4)
+        if code[0 if own_home else 3] == "0":          # opponent's goalie is out
+            side[k]["emptyNetGoals"] += 1
+        st = _strength(code, own_home)
+        if st and st[0] < st[1]:
+            side[k]["shGoalsFor"] += 1
+            side[o]["shGoalsAgainst"] += 1
+    for k in side:
+        side[k]["gamesPlayed"] = 1
+    return [(pbp[f"{k}Team"]["abbrev"], side[k]) for k in side]
+
+
+def build(game_ids):
+    """{game_type: per-team table} over the given games."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    acc = {gt: defaultdict(lambda: defaultdict(int)) for gt in GAME_TYPES.values()}
+    with ThreadPoolExecutor(8) as ex:
+        for gid, rows in zip(game_ids, ex.map(game_rows, game_ids)):
+            for team, d in rows or []:
+                t = acc[GAME_TYPES[str(gid)[4:6]]][team]
+                for c, v in d.items():
+                    t[c] += v
+    out = {}
+    for gt, teams in acc.items():
+        if not teams:
+            continue
+        d = pd.DataFrame.from_dict(teams, orient="index").fillna(0).astype(int)
+        d["powerPlayPct"] = (d.powerPlayGoalsFor / d.ppOpportunities).round(6)
+        d["penaltyKillPct"] = (1 - d.ppGoalsAgainst / d.timesShorthanded).round(6)
+        d["faceoffWinPct"] = (d._fow / d._fo).round(6)
+        d["shotsForPerGame"] = (d.shots / d.gamesPlayed).round(5)
+        d["shotsAgainstPerGame"] = (d._sa / d.gamesPlayed).round(5)
+        d["ppNetGoals"] = d.powerPlayGoalsFor - d.shGoalsAgainst
+        d["pkNetGoals"] = d.shGoalsFor - d.ppGoalsAgainst
+        d["game_type"] = gt
+        out[gt] = d.rename_axis("team").reset_index()
+    return out
 
 
 def main() -> int:
-    tmap = _team_map()
-    frames = []
-    for season in SEASONS:
-        for gt_name, gt_id in GAME_TYPES.items():
-            print(f"{season} {gt_name} ...")
-            base = None
-            for report in KEEP:
-                rows = _fetch(report, season, gt_id)
-                if not rows:
-                    continue
-                df = pd.DataFrame(rows)
-                cols = ["teamId"] + [c for c in KEEP[report] if c in df.columns]
-                df = df[cols].drop_duplicates("teamId")
-                if base is None:
-                    base = df
-                else:
-                    dup = [c for c in df.columns if c in base.columns and c != "teamId"]
-                    base = base.merge(df.drop(columns=dup), on="teamId", how="outer")
-                time.sleep(0.2)
-            if base is None or base.empty:
-                continue
-            base["season"] = season
-            base["game_type"] = gt_name
-            frames.append(base)
-            print(f"    {len(base)} teams")
-
-    if not frames:
-        print("no data pulled")
+    games = pd.read_csv(GAME_IDS)
+    live = int(games["season"].max())
+    # game_ids.csv lists the full schedule; unplayed games have no final PBP
+    gids = sorted(games.loc[games["season"] == live, "game_id"].astype(int))
+    tabs = build([g for g in gids if str(g)[4:6] in GAME_TYPES])
+    if "regular" not in tabs:
+        print(f"no finished {live} games found; keeping the existing file")
         return 2
+    st = {t["teamAbbrev"]["default"]: t for t in get(f"{API}/standings/now")["standings"]}
+    reg = tabs["regular"]
+    for c in ("points", "wins", "losses", "otLosses"):
+        reg[c] = [st.get(t, {}).get(c) for t in reg["team"]]
+    old = pd.read_csv(OUT)
+    frames = [old[old["season"].astype(int) != live]]
+    for d in tabs.values():
+        d["season"] = live
+        frames.append(d.sort_values("team").reindex(columns=old.columns))
     out = pd.concat(frames, ignore_index=True)
-    out["team"] = out["teamId"].map(tmap).replace({"ARI": "UTA"})
-    out = out.drop(columns=["teamId"])
-    # move id columns to the front
-    front = ["team", "season", "game_type"]
-    out = out[front + [c for c in out.columns if c not in front]]
-    OUT.parent.mkdir(parents=True, exist_ok=True)
     out.to_csv(OUT, index=False)
-    print(f"\nwrote {OUT}: {len(out):,} team-season-type rows, "
-          f"{out['team'].nunique()} teams, cols={len(out.columns)}")
+    print(f"wrote {OUT}: {live} regular season {len(reg)} teams, "
+          f"{int(reg.gamesPlayed.sum() / 2)} games")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())

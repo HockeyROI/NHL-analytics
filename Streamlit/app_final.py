@@ -1337,14 +1337,28 @@ def load_player_season_team_order() -> dict:
     return out
 
 
-def _override_current_team(df: pd.DataFrame, season_label: str) -> pd.DataFrame:
-    """Set each player's `team` to their CURRENT (most recent) team that season —
-    the last team in the chronological order map — so charts and tooltips show a
-    traded player on the team they finished on, not the one they started on. The
-    NFI source `team` is frequently the FIRST team a traded player played, which
-    made them plot under the wrong team (and drop out of their real team's view).
-    Single-season scopes only ('current team' isn't well-defined when pooling);
-    no-op if there's no player_id/team column or no order map."""
+@st.cache_data(show_spinner=False, ttl=3600)
+def load_player_season_primary_team() -> dict:
+    """{(player_id:int, season:str): team} — the team a player had the MOST games
+    for that season (a tie goes to the later team). This is the one team a traded
+    player's season is charted and ranked under."""
+    fp = REPO_ROOT / "Quality_Games" / "output" / "per_player_game.csv"
+    if not fp.exists():
+        return {}
+    df = pd.read_csv(fp, usecols=["player_id", "season", "game_id", "team_abbrev"])
+    df["season"] = df["season"].astype(str)
+    g = (df.groupby(["player_id", "season", "team_abbrev"])["game_id"]
+         .agg(["size", "max"]).reset_index().sort_values(["size", "max"])
+         .drop_duplicates(["player_id", "season"], keep="last"))
+    return {(int(p), sn): t for p, sn, t in
+            zip(g["player_id"], g["season"], g["team_abbrev"])}
+
+
+def _assign_scope_team(df: pd.DataFrame, season_label: str) -> pd.DataFrame:
+    """Set each player's `team` for the selected scope, so charts, tooltips and
+    team ranks agree. Single season: the team he played the most games for THAT
+    season (never his current team). Pooled windows: his most recent team in the
+    window. No-op if there's no player_id/team column or no order map."""
     key = SEASON_KEY.get(season_label)
     if (not key or key == "ref_pooled"
             or "player_id" not in df.columns or "team" not in df.columns):
@@ -1369,10 +1383,12 @@ def _override_current_team(df: pd.DataFrame, season_label: str) -> pd.DataFrame:
                     return o[-1]
             return r.get("team")
     else:
+        primary = load_player_season_primary_team()
+
         def _cur(r):
             pid = r.get("player_id")
-            o = order.get((int(pid), key)) if pd.notna(pid) else None
-            return o[-1] if o else r.get("team")
+            t = primary.get((int(pid), key)) if pd.notna(pid) else None
+            return t or r.get("team")
 
     df["team"] = df.apply(_cur, axis=1)
     return df
@@ -2481,6 +2497,11 @@ def load_edge_player_season() -> pd.DataFrame:
         return pd.DataFrame()
     df = pd.read_csv(fp, dtype={"season": str})
     df["player_id"] = df["player_id"].astype("Int64")
+    # The feed labels a season with one club, not always the one he played most for.
+    _prim = load_player_season_primary_team()
+    if _prim and "team" in df.columns:
+        df["team"] = [_prim.get((int(p), sn), t) if pd.notna(p) else t
+                      for p, sn, t in zip(df["player_id"], df["season"], df["team"])]
     return df
 
 
@@ -4198,7 +4219,7 @@ def _ctx_scatter_frame(season_label: str) -> pd.DataFrame:
     if not frames:
         return pd.DataFrame()
     out = pd.concat(frames, ignore_index=True)
-    return _override_current_team(out, season_label)   # traded -> current team
+    return _assign_scope_team(out, season_label)   # traded -> most-games team
 
 
 # Per-tier column + label config for the exposure scatters (elite / mid / easy).
@@ -5551,7 +5572,7 @@ def _render_player_profile(pid: int, same_pos: bool = False, families=None,
         _render_game_log(int(pid), _gl_nm, season_label, families)
 
     if view_mode == "Shot map":
-        _pteam = (str(_prow_any["team"].iloc[0])
+        _pteam = (str(_prow_any.sort_values("season")["team"].iloc[-1])
                   if len(_prow_any) and "team" in _prow_any.columns
                   and pd.notna(_prow_any["team"].iloc[0]) else None)
         _ppos = (str(_prow_any["position"].iloc[0])
@@ -5564,6 +5585,8 @@ def _render_player_profile(pid: int, same_pos: bool = False, families=None,
         # Otherwise default to the 2-year average (not the global Season filter).
         _shot_yr = (_yr if (_sel and 0 <= _sel[0] < len(_seasons))
                     else "2yr avg (24-26)")
+        _pteam = load_player_season_primary_team().get(
+            (int(pid), SEASON_KEY.get(_shot_yr)), _pteam)
         _render_shot_chart("player", int(pid), _nm, _pteam, _shot_yr,
                            playoffs=False)
 
@@ -5696,21 +5719,30 @@ def _render_player_profile(pid: int, same_pos: bool = False, families=None,
     # team-context view. Suppressed in "Shot map" view, which is meant to be
     # the shot chart on its own.
     if view_mode != "Shot map":
-        _render_team_scatters(trend, season_label, same_pos, cohort, _highlight_name)
+        # Follow the clicked year, else the page's Season filter.
+        _sc_label = season_label
+        if _sel and 0 <= _sel[0] < len(_seasons):
+            _sc_label = "2yr (2024–2026)" if _yr == "2yr avg (24-26)" else _yr
+        _render_team_scatters(_sc_label, same_pos, cohort, _highlight_name, pid=int(pid))
 
 
-def _render_team_scatters(trend: pd.DataFrame, season_label: str, same_pos: bool,
+def _render_team_scatters(season_label: str, same_pos: bool,
                           cohort: str, highlight_name: str, dl_suffix: str = "-drill",
-                          heading_prefix: str = "") -> None:
-    """The 5 team-scatter charts (PDO/xG%, NFI%/xG%, EDGE zone, Zone Starts,
-    EDGE speed), auto-scoped to a player's own team. Shared by the single-
-    player drill-in and the Trade Analyzer (one call per traded player)."""
-    _my_team = None
-    if "Team" in trend.columns:
-        for _t in trend["Team"].dropna().iloc[::-1]:   # most recent season first
-            if isinstance(_t, str) and _t:
-                _my_team = _t.split(" / ")[-1]          # traded mid-season: CURRENT (last) team
-                break
+                          heading_prefix: str = "", pid: int = None,
+                          team: str = None) -> None:
+    """The team-scatter charts (PDO/xG%, NFI%/xG%, EDGE zone, Zone Starts, EDGE
+    speed, …) for one team: `team` directly (team profile), or the team player
+    `pid` belongs to in the selected season (player drill-in) — the club he
+    played the most games for that season, see _assign_scope_team."""
+    _my_team = team
+    if pid is not None:
+        _lf = _team_scatter_frame(season_label or "4yr (2022-2026)")
+        _me = (_lf.loc[_lf["player_id"] == pid, "Team"].dropna()
+               if not _lf.empty else pd.Series(dtype=object))
+        if _me.empty:
+            st.caption(f"No team scatters: he has no {season_label} data.")
+            return
+        _my_team = str(_me.iloc[0])
     if not _my_team:
         return
     # Uses the page's actual season filter now that D/N/O Start% has a
@@ -6151,10 +6183,10 @@ def _build_players_frame(season_label: str, playoffs: bool = False) -> tuple[pd.
         _rcols += ["collinearity_flag", "top_linemate", "share_with_top_linemate"]
         base = base.merge(_rapm[[c for c in _rcols if c in _rapm.columns]],
                           on="player_id", how="left")
-    # Show traded players on their CURRENT team (single-season scopes); no-op for
-    # pooled. The leaderboard later re-labels the display team as "OLD / NEW", but
-    # charts read this single-team column, so it must be the current team.
-    base = _override_current_team(base, season_label)
+    # Put traded players on the team they played most for that season. The
+    # leaderboard later re-labels the display team as "OLD / NEW", but charts and
+    # own-team ranks read this single-team column.
+    base = _assign_scope_team(base, season_label)
     return base, is_pooled
 
 
@@ -6895,6 +6927,7 @@ def render_players() -> None:
             t = r.get("team")
             return [t] if isinstance(t, str) and t else []
 
+        frame["_own_team"] = frame["team"]      # one team, before the "OLD / NEW" label
         frame["_teams"] = frame.apply(_team_list, axis=1)
         frame["team"] = frame["_teams"].apply(lambda ts: " / ".join(ts) if ts else None)
         _all_teams = sorted({t for ts in frame["_teams"] for t in ts})
@@ -7230,7 +7263,8 @@ def render_players() -> None:
     _player_rank = _PLAYER_RANK_COLS + [*_EDGE_VALUE_DISP, *BOX_FAMILY_COLS]
     _lower = _PLAYER_LOWER
     # Second bracket number = within-team rank. With a team selected, rank within
-    # that team; otherwise within each player's own (most-recent) team. Computed
+    # that team; otherwise within each player's own team (the single-team column:
+    # most games that season, as the drill-in ranks do). Computed
     # per-row over the qualified cohort and keyed to the displayed rows by id.
     _team_rank_idx = {}
     _df_pid = dict(zip(df.index, df["player_id"]))
@@ -7246,8 +7280,7 @@ def render_players() -> None:
             _team_rank_idx[col] = {i: int(p2t[p]) for i, p in _df_pid.items()
                                    if pd.notna(p2t.get(p))}
     else:
-        _coh_team = (rank_cohort["_teams"].apply(lambda ts: ts[-1] if isinstance(ts, list) and ts else None)
-                     if _has_teams else rank_cohort.get("Team"))
+        _coh_team = rank_cohort.get("_own_team", rank_cohort.get("Team"))
         if _coh_team is not None:
             for col in _player_rank:
                 if col not in rank_cohort.columns:
@@ -8249,9 +8282,8 @@ def _render_team_profile(team: str, season_label: str, playoffs: bool) -> None:
         """This team's roster scatter charts — the same set the player drill-in
         shows for a player's team (shown in both current-year and YoY views,
         like the player side)."""
-        _render_team_scatters(pd.DataFrame({"Team": [team]}), season_label,
-                              same_pos=False, cohort="all skaters",
-                              highlight_name=None)
+        _render_team_scatters(season_label, same_pos=False, cohort="all skaters",
+                              highlight_name=None, team=team)
 
     def _tchart(title, cols, ydomain=None):
         """Year-over-year line chart, same style/legend as the player side

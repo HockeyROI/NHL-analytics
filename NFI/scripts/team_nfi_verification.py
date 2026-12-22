@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ROOT = Path("/Users/ashgarg/Documents/HockeyROI")
+ROOT = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI"))
 # The canonical shot file (the .v2 copy is a frozen snapshot with no live season).
 # Completed-season rows are kept append-only frozen at the app's read path.
 SHOT_CSV = ROOT / "Data" / "nhl_shot_events.csv"
