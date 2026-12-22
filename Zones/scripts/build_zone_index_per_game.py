@@ -28,7 +28,6 @@ build_zone_index100.py. `--live` rebuilds only the live season (the daily job).
 from __future__ import annotations
 
 import csv
-import json
 import sys
 from collections import defaultdict
 
@@ -58,7 +57,7 @@ def game_raw(b):
 
 def main(seasons=SEASONS):
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    meta = {int(k): v for k, v in json.load(open(zv.PLAYER_META)).items()}
+    meta = zv.load_player_meta()
 
     def grp_of(pid):
         pos = (meta.get(pid, {}).get("position") or "").upper()

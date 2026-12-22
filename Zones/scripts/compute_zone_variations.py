@@ -39,6 +39,7 @@ RAW_PBP = ZONES / "raw" / "pbp"
 RAW_SHIFTS = ZONES / "raw" / "shifts"
 GAME_IDS = ROOT / "Data" / "game_ids.csv"
 PLAYER_META = ZONES / "output" / "_player_meta.json"
+PLAYER_POSITIONS = ZONES.parent / "NFI" / "output" / "player_positions.csv"
 OUT_DIR = ZONES / "zone_variations"
 
 Z = 1.96
@@ -107,6 +108,23 @@ def mmss(s: str) -> int:
 def play_abs_time(play: dict) -> int:
     p = (play.get("periodDescriptor") or {}).get("number", 1) or 1
     return (p - 1) * 1200 + mmss(play.get("timeInPeriod", "00:00"))
+
+def load_player_meta() -> dict:
+    """{player_id: {name, position, team_abbrev, ...}} for the zone builders.
+
+    _player_meta.json stopped being rebuilt in April 2026, so anyone who debuted
+    since is missing from it and would be dropped for having no position. Fill
+    those players (only those) from player_positions.csv, which the daily job
+    keeps current; players already in the JSON keep its position."""
+    meta = {int(k): v for k, v in json.load(open(PLAYER_META)).items()}
+    with open(PLAYER_POSITIONS, newline="") as f:
+        for r in csv.DictReader(f):
+            pid = int(r["player_id"])
+            if not (meta.get(pid, {}).get("position") or ""):
+                meta[pid] = {**meta.get(pid, {}), "name": r["player_name"],
+                             "position": r["position"]}
+    return meta
+
 
 def norm_team(abbr: str) -> str:
     return ABBR_MAP.get(abbr, abbr)

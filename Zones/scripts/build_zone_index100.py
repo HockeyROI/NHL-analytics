@@ -24,7 +24,6 @@ Writes (one row per player, columns OZI/DZI/NZI/TZI on the 0-100 scale):
 from __future__ import annotations
 
 import csv
-import json
 from collections import defaultdict
 
 # Reuse the published methodology verbatim (import, don't copy).
@@ -155,7 +154,7 @@ def write_scope(scope_label, bundle, player_meta, min_gp=None):
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     print("[1/3] loading player meta ...")
-    player_meta = {int(k): v for k, v in json.load(open(zv.PLAYER_META)).items()}
+    player_meta = zv.load_player_meta()
 
     print("[2/3] processing raw PBP + shifts per game (V1 methodology) ...")
     # zv.load_game_ids() only loads games from zv.POOLED_SEASONS (completed
