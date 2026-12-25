@@ -331,9 +331,10 @@ Granular skater matchups are rolled into display buckets from each player's own-
 
 Built by `NFI/scripts/build_situation_onice.py` (on-ice counts → `Data/player_situation_onice.csv`) and `NFI/scripts/build_situation_toi.py` (per-situation TOI → `Data/player_situation_toi.csv`) from the raw shot events + shift data:
 
-- **Strength state** for each event/segment comes from the event `situation_code` (skater counts per team), labeled from the player's own-team perspective (a 5v4 for the power-play team is a 4v5 for the killers).
+- **Strength state** for each shot comes from its `situation_code` (skater counts per team), labeled from the player's own-team perspective (a 5v4 for the power-play team is a 4v5 for the killers).
 - **On-ice attribution**: every Corsi event is credited to the players whose shift intervals overlap the event time — for-side to the shooting team's skaters, against-side to the defending team's.
-- **TOI per situation** is reconstructed from the same piecewise-constant strength segments intersected with shifts (including overtime, so 3v3 is captured), and reconciles exactly with the standalone TOI file.
+- **TOI per situation** counts the skaters each team has on the ice second by second from the shifts (`NFI/scripts/_strength.py`) and intersects those strength segments with each player's shifts (including overtime, so 3v3 is captured), and reconciles exactly with the standalone TOI file.
+- **Fixed 2026-12:** strength used to be carried forward from one shot to the next, which mistimed the start and end of every penalty and cost top penalty killers about 20-25% of their PK minutes. The shift count is within about 3 minutes a season of NHL.com's shorthanded and power-play TOI (100+ players checked in each season). Shot, xG and goal counts did not change; minutes and per-60 rates did.
 - **Rates** are ratio-of-sums over the scope's seasons and the bucket's matchups: `sum(counts) / sum(TOI) × 60`; shares are `CF% = CF/(CF+CA)`, `xGF%`, etc. xG is the **HockeyROI model** (`build_xg.py`), not MoneyPuck.
 
 ### Columns

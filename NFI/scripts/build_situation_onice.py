@@ -41,6 +41,7 @@ import numpy as np
 import pandas as pd
 
 import _data_sources as _ds
+from _strength import goalie_ids_for_count, strength_segments
 
 ROOT = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI"))
 SHOT_CSV = ROOT / "Data" / "nhl_shot_events.csv"
@@ -98,7 +99,7 @@ def main() -> int:
     print(f"[situation_onice] reading events ...")
     use_shots = ["game_id", "period", "time_secs", "event_id", "event_type",
                  "is_goal", "situation_code", "shooting_team_id", "home_team_id",
-                 "shooting_team_abbrev", "home_team_abbrev", "away_team_abbrev"]
+                 "goalie_id", "shooting_team_abbrev", "home_team_abbrev", "away_team_abbrev"]
     ev = _ds.load_shot_events(usecols=use_shots, dtype={"situation_code": str})
     ev = ev[ev["event_type"].isin(CORSI)].copy()
     ev = ev.dropna(subset=["situation_code", "period", "time_secs"])
@@ -127,8 +128,11 @@ def main() -> int:
     shifts = shifts.dropna(subset=REQUIRED_SHIFT_COLS)
     for _c in ("game_id", "player_id", "abs_start_secs", "abs_end_secs"):
         shifts[_c] = shifts[_c].astype(int)
-    shifts = shifts[~shifts["player_id"].isin(goalie_ids)]
-    print(f"[situation_onice]   skater shifts: {len(shifts):,}")
+    # goalie shifts stay in for the strength count (is his goalie on the ice?)
+    shifts["is_goalie"] = shifts["player_id"].isin(
+        goalie_ids_for_count(goalie_ids, ev["goalie_id"]))
+    shifts["is_skater_row"] = ~shifts["player_id"].isin(goalie_ids)
+    print(f"[situation_onice]   skater shifts: {int(shifts['is_skater_row'].sum()):,}")
     shifts_by_game = dict(tuple(shifts.groupby("game_id")))
 
     # acc[(pid, season, gtype, situation)] -> np.array over FIELDS
@@ -152,26 +156,20 @@ def main() -> int:
         away_ab = team_abbrevs[gid]["away_ab"]
         game_end = int(max(int(ge["abs_time"].max()), int(gs["abs_end_secs"].max())))
 
+        # ---------- strength segments, counted from the shifts (_strength.py) ----------
+        tm = gs["team_abbrev"].to_numpy()
+        seg_s_a, seg_e_a, seg_h_a, seg_a_a = strength_segments(
+            gs["abs_start_secs"].to_numpy(np.int64), gs["abs_end_secs"].to_numpy(np.int64),
+            tm == home_ab, tm == away_ab, gs["is_goalie"].to_numpy(), game_end)
+        gs = gs[gs["is_skater_row"]]
+
         sh_st = gs["abs_start_secs"].to_numpy(np.int64)
         sh_en = gs["abs_end_secs"].to_numpy(np.int64)
         sh_pid = gs["player_id"].to_numpy(np.int64)
         sh_home = (gs["team_abbrev"].to_numpy() == home_ab)
         sh_valid_team = sh_home | (gs["team_abbrev"].to_numpy() == away_ab)
 
-        # ---------- TOI via situation segments (same core as build_situation_toi) ----------
-        e_arr = ge[["abs_time", "home_sk", "away_sk"]].to_numpy()
-        seg_s, seg_e, seg_h, seg_a = [], [], [], []
-        prev_t, cur_h, cur_a = 0, 5, 5
-        for row in e_arr:
-            t = min(int(row[0]), game_end)
-            if t > prev_t:
-                seg_s.append(prev_t); seg_e.append(t); seg_h.append(cur_h); seg_a.append(cur_a)
-            cur_h, cur_a = int(row[1]), int(row[2])
-            prev_t = t
-        if prev_t < game_end:
-            seg_s.append(prev_t); seg_e.append(game_end); seg_h.append(cur_h); seg_a.append(cur_a)
-        seg_s_a = np.array(seg_s, np.int64); seg_e_a = np.array(seg_e, np.int64)
-        seg_h_a = np.array(seg_h, np.int64); seg_a_a = np.array(seg_a, np.int64)
+        # ---------- TOI via the segments (same core as build_situation_toi) ----------
         for i in range(len(sh_pid)):
             if not sh_valid_team[i]:
                 continue

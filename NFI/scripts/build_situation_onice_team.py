@@ -5,10 +5,10 @@ situation engine (build_situation_onice.py).
 Simpler than the player version: team for/against counts don't need the shift
 join (every shot belongs to a team regardless of who's on the ice), and a
 team's time in a situation is just game-clock in that strength state (no
-per-player attribution). So this reads only the shot events + xG.
+per-player attribution). Shifts are only used to count the skaters on the ice.
 
 Per game:
-  - build piecewise-constant strength segments from event situation_code and
+  - build piecewise-constant strength segments from the shifts and
     add each segment's duration to BOTH teams' situation TOI (home's 5v4 is the
     away team's 4v5).
   - attribute each Fenwick event once to the shooting team (for) under its
@@ -31,11 +31,13 @@ import numpy as np
 import pandas as pd
 
 import _data_sources as _ds
+from _strength import goalie_ids_for_count, strength_segments
 
 ROOT = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI"))
 SHOT_CSV = ROOT / "Data" / "nhl_shot_events.csv"
 XG_CSV = ROOT / "xG" / "output" / "shot_xg_per_event.csv"
 GAMES = ROOT / "Data" / "game_ids.csv"
+POSITIONS = ROOT / "NFI" / "output" / "player_positions.csv"
 OUT_CSV = Path(os.environ.get("TEAM_SITUATION_ONICE_OUT", ROOT / "Data" / "team_situation_onice.csv"))
 
 CORSI = {"shot-on-goal", "missed-shot", "goal", "blocked-shot"}
@@ -60,7 +62,7 @@ def main() -> int:
 
     print("[team_situation] reading events ...")
     use = ["game_id", "period", "time_secs", "event_id", "event_type", "is_goal",
-           "situation_code", "shooting_team_id", "home_team_id",
+           "situation_code", "goalie_id", "shooting_team_id", "home_team_id",
            "home_team_abbrev", "away_team_abbrev"]
     ev = _ds.load_shot_events(usecols=use, dtype={"situation_code": str})
     ev = ev[ev["event_type"].isin(CORSI)].dropna(subset=["situation_code", "period", "time_secs"])
@@ -76,6 +78,17 @@ def main() -> int:
     ev = ev.sort_values(["game_id", "abs_time", "event_id"]).reset_index(drop=True)
     print(f"[team_situation]   {len(ev):,} Corsi events")
 
+    pos = pd.read_csv(POSITIONS)
+    goalies = goalie_ids_for_count(
+        pos.loc[pos["position"] == "G", "player_id"].astype(int), ev["goalie_id"])
+    shifts = _ds.load_shift_data(usecols=["game_id", "player_id", "team_abbrev",
+                                          "abs_start_secs", "abs_end_secs"]).dropna()
+    for c in ("game_id", "player_id", "abs_start_secs", "abs_end_secs"):
+        shifts[c] = shifts[c].astype(int)
+    shifts["is_goalie"] = shifts["player_id"].isin(goalies)
+    shifts_by_game = dict(tuple(shifts.groupby("game_id")))
+    n_no_shifts = 0
+
     IDX = {f: i for i, f in enumerate(FIELDS)}
     acc: dict = defaultdict(lambda: np.zeros(len(FIELDS)))   # (team,season,gt,sit)->vec
     games_played: dict = defaultdict(set)                     # (team,season,gt)->{gid}
@@ -88,19 +101,22 @@ def main() -> int:
         away = ge["away_team_abbrev"].iloc[0]
         games_played[(home, season, gtype)].add(gid)
         games_played[(away, season, gtype)].add(gid)
-        game_end = int(ge["abs_time"].max())
 
-        # strength segments -> team situation TOI (both perspectives)
-        arr = ge[["abs_time", "home_sk", "away_sk"]].to_numpy()
-        prev_t, cur_h, cur_a = 0, 5, 5
-        for row in arr:
-            t = min(int(row[0]), game_end)
-            if t > prev_t:
-                dur = (t - prev_t) / 60.0
-                acc[(home, season, gtype, situation_label(cur_h, cur_a))][IDX["toi_min"]] += dur
-                acc[(away, season, gtype, situation_label(cur_a, cur_h))][IDX["toi_min"]] += dur
-            cur_h, cur_a = int(row[1]), int(row[2])
-            prev_t = t
+        # strength segments -> team situation TOI (both perspectives), counted
+        # from the shifts (_strength.py)
+        gs = shifts_by_game.get(gid)
+        if gs is None:
+            n_no_shifts += 1
+        else:
+            game_end = int(max(ge["abs_time"].max(), gs["abs_end_secs"].max()))
+            tm = gs["team_abbrev"].to_numpy()
+            for s, e, h, a in zip(*strength_segments(
+                    gs["abs_start_secs"].to_numpy(np.int64),
+                    gs["abs_end_secs"].to_numpy(np.int64),
+                    tm == home, tm == away, gs["is_goalie"].to_numpy(), game_end)):
+                dur = (e - s) / 60.0
+                acc[(home, season, gtype, situation_label(h, a))][IDX["toi_min"]] += dur
+                acc[(away, season, gtype, situation_label(a, h))][IDX["toi_min"]] += dur
 
         # event counts: for -> shooting team, against -> defending team
         for r in ge.itertuples(index=False):
@@ -116,6 +132,7 @@ def main() -> int:
                 af[IDX["FF"]] += 1; af[IDX["xGF"]] += float(r.xg); af[IDX["GF"]] += int(r.is_goal_i)
                 aa[IDX["FA"]] += 1; aa[IDX["xGA"]] += float(r.xg); aa[IDX["GA"]] += int(r.is_goal_i)
 
+    print(f"[team_situation]   games without shifts (no TOI): {n_no_shifts}")
     rows = []
     for (team, season, gtype, sit), vec in acc.items():
         gp = len(games_played.get((team, season, gtype), ()))
