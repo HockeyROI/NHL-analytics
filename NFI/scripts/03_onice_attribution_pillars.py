@@ -26,6 +26,8 @@ import pandas as pd
 import numpy as np
 from scipy.stats import chi2
 
+from _strength import goalie_ids_for_count, state_seconds
+
 ROOT = os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI")
 SHOT_CSV = f"{ROOT}/Data/nhl_shot_events.csv"
 SHIFT_CSV = f"{ROOT}/NFI/Geometry_post/Data/shift_data.csv"
@@ -182,8 +184,9 @@ team_abbrevs = shots.groupby("game_id").agg(home_abbrev=("home_team_abbrev","fir
                                              away_abbrev=("away_team_abbrev","first")).to_dict(orient="index")
 
 # ----------------- Per-game processing -----------------
-# Build state intervals from shot events; 1st interval starts at 0 = ES (default).
-# For each shift, intersect -> TOI per state per player.
+# TOI per state: count the skaters on the ice from the shifts (_strength.py), per
+# player, from his own team's side. (Until 2026-12 the last shot's state was carried
+# forward to the next shot, which mistimed the start and end of every penalty.)
 # For each shot, find on-ice players from shooting team and opposing team.
 
 # Aggregates
@@ -271,6 +274,8 @@ print("  shots_tagged.csv written")
 
 # ----------------- Game loop -----------------
 print("Per-game shift-shot join...")
+GOALIES = goalie_ids_for_count([p for p, g in pos_map.items() if g == "G"],
+                               shots["goalie_id"])
 n_games = 0
 for gid, gshots in shots_by_game.items():
     n_games += 1
@@ -290,28 +295,6 @@ for gid, gshots in shots_by_game.items():
     home_ab = team_abbrevs[gid]["home_abbrev"]
     away_ab = team_abbrevs[gid]["away_abbrev"]
 
-    # -- Build state intervals per game --
-    # events sorted by abs_time
-    ev = gshots[["abs_time","state","_shoot_home","shooting_team_id","home_team_id"]].sort_values("abs_time").reset_index(drop=True)
-    # first interval [0, first_event_time) assume ES
-    intervals = []  # (start, end, state)
-    prev_t = 0
-    prev_state = "ES"
-    for _, r in ev.iterrows():
-        t = int(r["abs_time"])
-        if t > prev_t:
-            intervals.append((prev_t, t, prev_state))
-        prev_t = t
-        prev_state = r["state"]
-    # final interval to end of regulation (3600)
-    if prev_t < 3600:
-        intervals.append((prev_t, 3600, prev_state))
-
-    # Convert to arrays for fast intersect
-    iv_starts = np.array([iv[0] for iv in intervals])
-    iv_ends   = np.array([iv[1] for iv in intervals])
-    iv_states = np.array([iv[2] for iv in intervals])
-
     # -- Build per-team shift lookup (list of (start,end,player_id)) --
     shifts_by_team = {}
     for team_ab, tsh in gshifts.groupby("team_abbrev"):
@@ -321,18 +304,15 @@ for gid, gshots in shots_by_game.items():
         shifts_by_team[team_ab] = (starts, ends, pids)
 
     # -- TOI per player per state --
-    for team_ab, (st, en, pids) in shifts_by_team.items():
-        for i in range(len(pids)):
-            pid = int(pids[i]); s=int(st[i]); e=int(en[i])
-            if e <= s: continue
-            # intersect with state intervals
-            lo = np.searchsorted(iv_ends, s, side="right")
-            for j in range(lo, len(iv_starts)):
-                if iv_starts[j] >= e: break
-                ovl = min(e, iv_ends[j]) - max(s, iv_starts[j])
-                if ovl > 0:
-                    plr_toi[pid][iv_states[j]] += ovl
-                    plr_toi_s[(pid, season_str)][iv_states[j]] += ovl
+    tm = gshifts["team_abbrev"].to_numpy()
+    pid_arr = gshifts["player_id"].to_numpy(dtype=int)
+    for state, secs in state_seconds(
+            gshifts["abs_start_secs"].to_numpy(), gshifts["abs_end_secs"].to_numpy(),
+            tm == home_ab, tm == away_ab, np.isin(pid_arr, list(GOALIES))).items():
+        for i in np.nonzero(secs)[0]:
+            pid = int(pid_arr[i])
+            plr_toi[pid][state] += int(secs[i])
+            plr_toi_s[(pid, season_str)][state] += int(secs[i])
 
     # -- Shot loop: identify on-ice players per team --
     for _, sh in gshots.iterrows():

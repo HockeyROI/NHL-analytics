@@ -55,10 +55,13 @@ if _missing:
 # Raw attribution pickle has per-player cf_fen, ca_fen, cf_cor, ca_cor, cf_cm, ca_cm, toi_sec
 raw = pd.read_pickle("/tmp/s4_ppdf.pkl")
 raw["season"] = raw["season"].astype(str)
-raw_cols = ["player_id","season","team","pos","name","toi_sec",
+raw_cols = ["player_id","season","team","pos","name","toi_sec","es_toi_sec",
             "cf_fen","ca_fen","cf_cor","ca_cor","cf_cm","ca_cm"]
 raw = raw[raw_cols].copy()
-pp = pp.merge(raw[["player_id","season","cf_fen","ca_fen","cf_cor","ca_cor","cf_cm","ca_cm"]],
+# es_toi_sec = 5v5 regulation time. The shot counts are 5v5, so the per-60 rates
+# divide by it. (Until 2026-12 they were divided by toi_sec, all time on ice, which
+# diluted the rates of players with heavy PP/PK minutes.)
+pp = pp.merge(raw[["player_id","season","es_toi_sec","cf_fen","ca_fen","cf_cor","ca_cor","cf_cm","ca_cm"]],
               on=["player_id","season"], how="left")
 
 # =====================================================================
@@ -96,7 +99,7 @@ print("\n[PART 2] building RF/RA relative metrics ...")
 # Team CF_F_total = sum over players of cf_fen / 5 (each for-event attributed to 5 on-ice)
 # Team CF_A_total = sum ca_fen / 5  (similar)
 team_totals = raw.groupby(["team","season"]).agg(
-    team_toi_sec_sum=("toi_sec","sum"),
+    team_toi_sec_sum=("es_toi_sec","sum"),
     sum_cf_fen=("cf_fen","sum"), sum_ca_fen=("ca_fen","sum"),
     sum_cf_cor=("cf_cor","sum"), sum_ca_cor=("ca_cor","sum"),
     sum_cf_cm=("cf_cm","sum"),   sum_ca_cm=("ca_cm","sum"),
@@ -112,18 +115,18 @@ pp = pp.merge(team_totals[["team","season","team_es_toi_sec",
                             "team_cf_cm","team_ca_cm"]],
               on=["team","season"], how="left")
 
-# Per-60 rates (player toi_sec is on-ice time)
+# Per-60 rates (es_toi_sec = the player's 5v5 on-ice time)
 def per60(num, toi_sec):
     return np.where(toi_sec > 0, num / toi_sec * 3600, np.nan)
 
-pp["on60_cf_fen"]  = per60(pp["cf_fen"], pp["toi_sec"])
-pp["on60_ca_fen"]  = per60(pp["ca_fen"], pp["toi_sec"])
-pp["on60_cf_cor"]  = per60(pp["cf_cor"], pp["toi_sec"])
-pp["on60_ca_cor"]  = per60(pp["ca_cor"], pp["toi_sec"])
-pp["on60_cf_cm"]   = per60(pp["cf_cm"],  pp["toi_sec"])
-pp["on60_ca_cm"]   = per60(pp["ca_cm"],  pp["toi_sec"])
+pp["on60_cf_fen"]  = per60(pp["cf_fen"], pp["es_toi_sec"])
+pp["on60_ca_fen"]  = per60(pp["ca_fen"], pp["es_toi_sec"])
+pp["on60_cf_cor"]  = per60(pp["cf_cor"], pp["es_toi_sec"])
+pp["on60_ca_cor"]  = per60(pp["ca_cor"], pp["es_toi_sec"])
+pp["on60_cf_cm"]   = per60(pp["cf_cm"],  pp["es_toi_sec"])
+pp["on60_ca_cm"]   = per60(pp["ca_cm"],  pp["es_toi_sec"])
 
-off_toi = pp["team_es_toi_sec"] - pp["toi_sec"]
+off_toi = pp["team_es_toi_sec"] - pp["es_toi_sec"]
 pp["off60_cf_fen"] = per60(pp["team_cf_fen"] - pp["cf_fen"], off_toi)
 pp["off60_ca_fen"] = per60(pp["team_ca_fen"] - pp["ca_fen"], off_toi)
 pp["off60_cf_cor"] = per60(pp["team_cf_cor"] - pp["cf_cor"], off_toi)
@@ -149,13 +152,13 @@ pp["FF_combined"] = pp["FF_RF"] + pp["FF_RA"]
 # Var(rate) = events / minutes**2 (per-minute units); SE per-60 = sqrt(var)*60.
 # RelNFI_F uses cf_cm events (for); RelNFI_A uses ca_cm events (against).
 # For the combined RelNFI = RelNFI_F + RelNFI_A, we DON'T assume independence:
-# empirically, residuals of cf_cm and ca_cm given log(toi_sec) are correlated
+# empirically, residuals of cf_cm and ca_cm given log(es_toi_sec) are correlated
 # (typical r ~ +0.4 across the player pool — score-state / pace effects mean
 # trailing/transition-heavy contexts spike both counts even at fixed TOI).
 # So we use Var(F+A) = Var(F) + Var(A) + 2·Cov(F,A)  with Cov ≈ r·SE_F·SE_A,
 # where r is computed empirically on this pool below.
-toi_min      = pp["toi_sec"] / 60.0
-off_toi_min  = (pp["team_es_toi_sec"] - pp["toi_sec"]) / 60.0
+toi_min      = pp["es_toi_sec"] / 60.0
+off_toi_min  = (pp["team_es_toi_sec"] - pp["es_toi_sec"]) / 60.0
 
 def _se_diff_per60(F_on, T_on, F_off, T_off):
     """SE of (on60 - off60) where on60 = F_on/T_on * 60 etc., T in minutes."""
@@ -173,19 +176,19 @@ se_A = _se_diff_per60(pp["ca_cm"].to_numpy(),
                        (pp["team_ca_cm"] - pp["ca_cm"]).to_numpy(),
                        off_toi_min.to_numpy())
 
-# Empirical partial correlation r(cf_cm, ca_cm | log(toi_sec)) across the pool.
+# Empirical partial correlation r(cf_cm, ca_cm | log(es_toi_sec)) across the pool.
 # Used as the Cov(F,A) proxy for the per-player combined SE. Computed on the
 # qualifying-TOI subset of pp to match the population whose CIs we're reporting.
 # Exclude the in-progress live season from this pooled covariance proxy so the
 # completed seasons' reported CI bounds stay exactly as published (the live
 # season's thin, high-variance sample would otherwise shift them).
-_mask = ((pp["toi_sec"] > 0) & pp["cf_cm"].notna() & pp["ca_cm"].notna()
+_mask = ((pp["es_toi_sec"] > 0) & pp["cf_cm"].notna() & pp["ca_cm"].notna()
          & (pp["season"].astype(str) != "20262027"))
 if _mask.sum() >= 30:
-    _X_resid = sm_log = np.log(pp.loc[_mask, "toi_sec"].to_numpy())
+    _X_resid = sm_log = np.log(pp.loc[_mask, "es_toi_sec"].to_numpy())
     _f = pp.loc[_mask, "cf_cm"].to_numpy()
     _a = pp.loc[_mask, "ca_cm"].to_numpy()
-    # Residuals of cf_cm and ca_cm on log(toi_sec), via simple linear regression.
+    # Residuals of cf_cm and ca_cm on log(es_toi_sec), via simple linear regression.
     _x_mean = _X_resid.mean()
     _xc = _X_resid - _x_mean
     _denom_x = (_xc ** 2).sum()

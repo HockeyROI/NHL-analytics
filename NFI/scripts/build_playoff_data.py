@@ -33,6 +33,8 @@ from bisect import bisect_left, bisect_right
 import numpy as np
 import pandas as pd
 
+from _strength import game_meta, state_seconds
+
 ROOT = Path(__file__).resolve().parents[2]
 PBP_DIR    = ROOT / "Zones" / "raw" / "pbp"
 SHIFT_CSV  = ROOT / "NFI" / "Geometry_post" / "Data" / "shift_data.csv"
@@ -67,6 +69,8 @@ print("[1/6] loading playoff game IDs ...")
 games_df = pd.read_csv(GAME_IDS)
 playoffs = games_df[games_df["game_type"] == "playoff"].copy()
 playoffs["season"] = playoffs["season"].astype(str)
+# same first season as the other playoff metrics in the app (Quality Games)
+playoffs = playoffs[playoffs["season"] >= "20222023"]
 # Restrict to seasons we have raw PBP for
 have_pbp = {p.stem for p in PBP_DIR.glob("*.json")}
 playoffs = playoffs[playoffs["game_id"].astype(str).isin(have_pbp)]
@@ -136,7 +140,11 @@ tnzi_buckets = defaultdict(lambda: {"shifts":0, "oz_sec":0.0, "dz_sec":0.0, "nz_
 
 # NFI counters keyed by (player_id, season) so we can emit per-season rows
 # AND pooled rows for the playoff CSVs.
-nfi = defaultdict(lambda: {"toi_sec":0.0, "cf_fen":0, "ca_fen":0,
+# toi_sec = all time on ice; es_toi_sec = 5v5 regulation time (the per-60
+# denominator for RelNFI, whose shot counts are 5v5).
+HOME, AWAY, GOALIES = game_meta(
+    SHOTS_CSV, [p for p, g in pos_map.items() if g == "G"], ABBR_MAP)
+nfi = defaultdict(lambda: {"toi_sec":0.0, "es_toi_sec":0.0, "cf_fen":0, "ca_fen":0,
                             "cf_cm":0, "ca_cm":0, "fo_oz":0, "fo_dz":0,
                             "team": ""})
 
@@ -175,6 +183,13 @@ for gi, gid in enumerate(gids):
             rec["team"] = teams[i]
         else:
             rec["team"] = teams[i]  # most recent
+
+    if gid in HOME:
+        es = state_seconds(starts, ends, teams == HOME[gid], teams == AWAY[gid],
+                           np.isin(pids, list(GOALIES))).get("ES")
+        if es is not None:
+            for i in np.nonzero(es)[0]:
+                nfi[(int(pids[i]), season)]["es_toi_sec"] += int(es[i])
 
     # --- NFI on-ice shot attribution from this game's shots ---
     shots = shots_by_game.get(gid)
@@ -420,13 +435,13 @@ def per60(num, denom_sec):
 # regular pipeline (update_current_season.py / tnfi_relatives_pp_pk.py) exactly.
 def _build_team_tot(records):
     """records: iterable of (team, player_record). Returns {team: totals/5}."""
-    tt = defaultdict(lambda: {"toi_sec": 0.0, "cf_cm": 0.0, "ca_cm": 0.0,
+    tt = defaultdict(lambda: {"es_toi_sec": 0.0, "cf_cm": 0.0, "ca_cm": 0.0,
                               "cf_fen": 0.0, "ca_fen": 0.0})
     for team, rec in records:
         if not team:
             continue
         t = tt[team]
-        t["toi_sec"] += rec["toi_sec"]
+        t["es_toi_sec"] += rec["es_toi_sec"]
         t["cf_cm"]   += rec["cf_cm"]
         t["ca_cm"]   += rec["ca_cm"]
         t["cf_fen"]  += rec["cf_fen"]
@@ -442,13 +457,13 @@ def _rel(r, tt_team):
     the player's team totals (already /5). RelNFI_F = relative attack/for,
     RelNFI_A = relative suppress/against (off-ice − on-ice so lower-against is
     positive), RelNFI = their sum. Same convention as the regular build."""
-    if tt_team is None or r["toi_sec"] <= 0:
+    if tt_team is None or r["es_toi_sec"] <= 0:
         return None, None, None
-    off_toi_sec = tt_team["toi_sec"] - r["toi_sec"]
+    off_toi_sec = tt_team["es_toi_sec"] - r["es_toi_sec"]
     if off_toi_sec <= 0:
         return None, None, None
-    on60_cf  = per60(r["cf_cm"], r["toi_sec"])
-    on60_ca  = per60(r["ca_cm"], r["toi_sec"])
+    on60_cf  = per60(r["cf_cm"], r["es_toi_sec"])
+    on60_ca  = per60(r["ca_cm"], r["es_toi_sec"])
     off60_cf = per60(tt_team["cf_cm"] - r["cf_cm"], off_toi_sec)
     off60_ca = per60(tt_team["ca_cm"] - r["ca_cm"], off_toi_sec)
     if None in (on60_cf, on60_ca, off60_cf, off60_ca):
@@ -459,12 +474,13 @@ def _rel(r, tt_team):
 
 
 # Pooled per-player records (sum counters across seasons, most-recent team).
-pooled_nfi = defaultdict(lambda: {"toi_sec":0.0, "cf_fen":0, "ca_fen":0,
+pooled_nfi = defaultdict(lambda: {"toi_sec":0.0, "es_toi_sec":0.0, "cf_fen":0, "ca_fen":0,
                                     "cf_cm":0, "ca_cm":0, "fo_oz":0, "fo_dz":0,
                                     "team":""})
 for (pid, season), r in nfi.items():
     p = pooled_nfi[pid]
     p["toi_sec"] += r["toi_sec"]
+    p["es_toi_sec"] += r["es_toi_sec"]
     for k in ("cf_fen","ca_fen","cf_cm","ca_cm","fo_oz","fo_dz"):
         p[k] += r[k]
     if r["team"]: p["team"] = r["team"]

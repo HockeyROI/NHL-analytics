@@ -32,13 +32,16 @@ Methodology rules:
   - NFI% denom (downstream): CNFI ∪ MNFI attempts only.
   - Position F/D: per (player_id, season) from player_fully_adjusted.csv.
   - Team grain: per-game team_abbrev from shift_data (handles mid-season trades).
-  - TOI denom: 5v5 ES state intervals built from shots_tagged.csv per game.
+  - TOI denom: 5v5 regulation time, skaters counted from the shifts
+    (NFI/scripts/_strength.py; until 2026-12 the last shot's strength was
+    carried forward, which mistimed every penalty).
 
 Outputs:
   Quality_Games/output/per_player_game.csv
   Quality_Games/output/diagnostic_log.txt
 """
 import os
+import sys
 from collections import defaultdict
 
 import numpy as np
@@ -49,6 +52,9 @@ import pandas as pd
 # -----------------------------------------------------------------------------
 ROOT = os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI")
 QG_DIR = f"{ROOT}/Quality_Games"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", "NFI", "scripts"))
+from _strength import game_meta, state_seconds   # noqa: E402
 OUT_DIR = f"{QG_DIR}/output"
 XG_CSV = f"{ROOT}/xG/output/shot_xg_per_event.csv"   # our own per-event xG
 
@@ -175,37 +181,6 @@ log(f"  shot table rows: {len(mp):,}   in_nfi (CNFI∪MNFI): {int(mp['in_nfi'].s
 log()
 
 # -----------------------------------------------------------------------------
-# STEP 4 — Build 5v5 ES state intervals per game (from HR shots_tagged)
-# -----------------------------------------------------------------------------
-log("-" * 78)
-log("STEP 4 — Build 5v5 ES state intervals per game")
-log("-" * 78)
-
-hr_iv = hr.sort_values(['game_id', 'abs_time']).reset_index(drop=True)
-es_intervals_by_game = {}
-for gid, ev in hr_iv.groupby('game_id', sort=False):
-    intervals = []
-    prev_t = 0
-    prev_state = 'ES'
-    abs_times = ev.abs_time.to_numpy()
-    states = ev.state.to_numpy()
-    for i in range(len(abs_times)):
-        t = int(abs_times[i])
-        if t > prev_t:
-            intervals.append((prev_t, t, prev_state))
-        prev_t = t
-        prev_state = states[i]
-    if prev_t < 3600:
-        intervals.append((prev_t, 3600, prev_state))
-    es_intervals_by_game[gid] = sorted((s, e) for (s, e, st) in intervals if st == 'ES')
-
-n_games_int = len(es_intervals_by_game)
-total_es_sec = sum(e - s for ivs in es_intervals_by_game.values() for s, e in ivs)
-log(f"  Built ES intervals for {n_games_int:,} games")
-log(f"  Total ES seconds: {total_es_sec:,}  (~{total_es_sec/n_games_int/60:.1f} min/game avg)")
-log()
-
-# -----------------------------------------------------------------------------
 # STEP 5 — Load shift_data.csv (streaming filter)
 # -----------------------------------------------------------------------------
 log("-" * 78)
@@ -264,6 +239,10 @@ log("-" * 78)
 log("STEP 7 — Per-game attribution (shift ↔ shot)")
 log("-" * 78)
 
+HOME, AWAY, GOALIES = game_meta(
+    f"{ROOT}/NFI/output/shots_tagged.csv",
+    [p for p, g in pos_filter.items() if g == 'G'])
+
 mp_by_game = dict(tuple(mp.groupby('nhl_gid', sort=False)))
 shifts_by_game = dict(tuple(shifts.groupby('game_id', sort=False)))
 
@@ -281,7 +260,6 @@ nfi_ag = defaultdict(int)
 team_anomalies = 0
 n_processed = 0
 n_skipped_no_shifts = 0
-n_skipped_no_intervals = 0
 shoot_def_missing = 0
 total_games = len(mp_by_game)
 
@@ -292,14 +270,10 @@ for gid, gshots in mp_by_game.items():
     if gid not in shifts_by_game:
         n_skipped_no_shifts += 1
         continue
-    if gid not in es_intervals_by_game:
-        n_skipped_no_intervals += 1
-        continue
 
     gshifts = shifts_by_game[gid]
     hr_sn = int(gshots['hr_season'].iloc[0])
     hr_season_for_gid[gid] = hr_sn
-    es_intervals = es_intervals_by_game[gid]
 
     shifts_by_team = {}
     player_seen_teams = defaultdict(set)
@@ -315,21 +289,15 @@ for gid, gshots in mp_by_game.items():
             team_anomalies += 1
         team_in_game[(pid, gid)] = sorted(teams)[0]
 
-    # TOI on-ice intersection with ES intervals
-    for team_ab, (starts, ends, pids) in shifts_by_team.items():
-        for i in range(len(pids)):
-            s = int(starts[i]); e = int(ends[i])
-            if e <= s:
-                continue
-            pid = int(pids[i])
-            for es_s, es_e in es_intervals:
-                if es_e <= s:
-                    continue
-                if es_s >= e:
-                    break
-                ovl = min(e, es_e) - max(s, es_s)
-                if ovl > 0:
-                    toi_on[(pid, gid)] += ovl
+    # 5v5 regulation TOI per shift, counted from who is on the ice
+    tm = gshifts.team_abbrev.to_numpy()
+    pid_arr = gshifts.player_id.to_numpy(dtype=np.int64)
+    es = state_seconds(gshifts.abs_start_secs.to_numpy(), gshifts.abs_end_secs.to_numpy(),
+                       tm == HOME[gid], tm == AWAY[gid],
+                       np.isin(pid_arr, list(GOALIES))).get("ES")
+    if es is not None:
+        for i in np.nonzero(es)[0]:
+            toi_on[(int(pid_arr[i]), gid)] += int(es[i])
 
     # Shot-level attribution
     home_ab = gshots.homeTeamCode.iloc[0]
@@ -384,7 +352,7 @@ for gid, gshots in mp_by_game.items():
                 nfi_ag[(pid, gid)] += 1
 
 log(f"  processed {n_processed:,} games  "
-    f"(skipped {n_skipped_no_shifts} no shifts, {n_skipped_no_intervals} no ES intervals)")
+    f"(skipped {n_skipped_no_shifts} no shifts)")
 log(f"  team-assignment anomalies (>1 team_abbrev per player per game): {team_anomalies}")
 log(f"  shots dropped — shoot/def team missing from shifts: {shoot_def_missing}")
 log()

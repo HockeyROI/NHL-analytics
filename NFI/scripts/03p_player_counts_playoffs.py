@@ -2,8 +2,8 @@
 """Playoff player on-ice counts — playoff companion to script 03's per-season
 player_counts_by_state_zone_per_season.csv (the NFI-A/60 / NFI-S/60 source).
 
-Replicates script 03's shift<->shot on-ice attribution (state intervals + shift
-intersection) but on PLAYOFF games (shots_tagged.csv game_id digits == "03").
+Replicates script 03's shift<->shot on-ice attribution (TOI per state counted
+from the shifts, _strength.py) but on PLAYOFF games (shots_tagged.csv game_id digits == "03").
 Emits per playoff season + an `all_playoffs` pooled block. Same schema as the
 regular per-season file so the app loader just appends `_playoffs`.
 
@@ -14,6 +14,8 @@ import os
 from collections import defaultdict
 import numpy as np
 import pandas as pd
+
+from _strength import goalie_ids_for_count, state_seconds
 
 ROOT = os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI")
 OUT = f"{ROOT}/NFI/output"
@@ -70,40 +72,25 @@ ag_fen = defaultdict(lambda: defaultdict(int))
 toi = defaultdict(lambda: defaultdict(float))   # (pid, season) -> {state: sec}
 
 print("Per-game shift-shot join (playoffs) ...")
+GOALIES = goalie_ids_for_count([p for p, g in pos_map.items() if g == "G"],
+                               sh["goalie_id"])
 for gid, gs in shots_by_game.items():
     if gid not in shifts_by_game:
         continue
     season = str(game_season[gid])
     home_ab, away_ab = team_ab[gid]["home"], team_ab[gid]["away"]
-    ev = gs[["abs_time", "state"]].sort_values("abs_time").reset_index(drop=True)
-    intervals, prev_t, prev_state = [], 0, "ES"
-    for _, r in ev.iterrows():
-        t = int(r["abs_time"])
-        if t > prev_t:
-            intervals.append((prev_t, t, prev_state))
-        prev_t, prev_state = t, r["state"]
-    if prev_t < 3600:
-        intervals.append((prev_t, 3600, prev_state))
-    iv_s = np.array([i[0] for i in intervals]); iv_e = np.array([i[1] for i in intervals])
-    iv_st = np.array([i[2] for i in intervals])
-
     shifts_by_team = {}
     for tab, tsh in shifts_by_game[gid].groupby("team_abbrev"):
         shifts_by_team[tab] = (tsh["abs_start_secs"].values, tsh["abs_end_secs"].values,
                                tsh["player_id"].values)
 
-    for tab, (st, en, pids) in shifts_by_team.items():
-        for i in range(len(pids)):
-            pid, s, e = int(pids[i]), int(st[i]), int(en[i])
-            if e <= s:
-                continue
-            lo = np.searchsorted(iv_e, s, side="right")
-            for j in range(lo, len(iv_s)):
-                if iv_s[j] >= e:
-                    break
-                ovl = min(e, iv_e[j]) - max(s, iv_s[j])
-                if ovl > 0:
-                    toi[(pid, season)][iv_st[j]] += ovl
+    g = shifts_by_game[gid]
+    tm, pid_arr = g["team_abbrev"].to_numpy(), g["player_id"].to_numpy(dtype=int)
+    for state, secs in state_seconds(
+            g["abs_start_secs"].to_numpy(), g["abs_end_secs"].to_numpy(),
+            tm == home_ab, tm == away_ab, np.isin(pid_arr, list(GOALIES))).items():
+        for i in np.nonzero(secs)[0]:
+            toi[(int(pid_arr[i]), season)][state] += int(secs[i])
 
     for _, x in gs.iterrows():
         t = int(x["abs_time"]); state = x["state"]; zone = x["zone"]

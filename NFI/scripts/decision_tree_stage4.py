@@ -38,6 +38,8 @@ import numpy as np
 import pandas as pd
 import scipy.stats as st
 
+from _strength import game_meta, state_seconds
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT  = ROOT / "NFI/output/zone_adjustment/complete_decision_tree"
 PBP_DIR = ROOT / "Zones/raw/pbp"
@@ -167,7 +169,11 @@ for gid, g in xd.groupby("game_id", sort=False):
 # ---------------------------------------------------------------------------
 print("[3] per-player on-ice attribution ...")
 # Counters: (pid, season) -> dict of counts
-pp = defaultdict(lambda: {"TOI":0.0,
+# TOI = all time on ice (the TOI column / weights); ES_TOI = 5v5 regulation time,
+# the minutes the 5v5 shot counts below belong to (RelNFI per-60 denominator).
+HOME, AWAY, GOALIES = game_meta(
+    SHOTS_CSV, [p for p, g in pos_map.items() if g == "G"], ABBR_MAP)
+pp = defaultdict(lambda: {"TOI":0.0, "ES_TOI":0.0,
                           "cf_fen":0,"ca_fen":0,
                           "cf_cor":0,"ca_cor":0,
                           "cf_cm":0, "ca_cm":0})
@@ -181,6 +187,12 @@ for gi, gid in enumerate(gids):
     # Per-player TOI per game = sum of shift lengths
     for i in range(len(pids)):
         pp[(int(pids[i]), season)]["TOI"] += (ends[i] - starts[i])
+    if gid in HOME:
+        es = state_seconds(starts, ends, teams == HOME[gid], teams == AWAY[gid],
+                           np.isin(pids, list(GOALIES))).get("ES")
+        if es is not None:
+            for i in np.nonzero(es)[0]:
+                pp[(int(pids[i]), season)]["ES_TOI"] += int(es[i])
 
     # Attribute shots: iterate per-shift; find shots within [start, end)
     shots = shots_by_game.get(gid)
@@ -220,7 +232,7 @@ for gi, gid in enumerate(gids):
 rows = []
 for (pid, season), d in pp.items():
     rows.append({"player_id":pid,"season":season,
-                 "toi_sec":d["TOI"],
+                 "toi_sec":d["TOI"], "es_toi_sec":d["ES_TOI"],
                  "cf_fen":d["cf_fen"],"ca_fen":d["ca_fen"],
                  "cf_cor":d["cf_cor"],"ca_cor":d["ca_cor"],
                  "cf_cm":d["cf_cm"], "ca_cm":d["ca_cm"]})
