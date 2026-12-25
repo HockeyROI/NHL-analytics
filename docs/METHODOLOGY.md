@@ -457,9 +457,19 @@ Only **OZI** has a working linemate-adjusted variant (`OZI_L`). Linemate adjustm
 - Forwards and defense are normalized within their own groups; their 0–10 scores are not directly comparable across positions.
 - 99.89% game coverage at the current data snapshot; a small number of postponed regular-season games are not in foundation files (same precedent as NFI; not blocking).
 
-### D/N/O Start% (presentation layer, not a new metric)
+### OZ / DZ Start% and NZ FO% (presentation layer, not a new metric)
 
-Added 2026-07: a per-player faceoff-**start**-zone breakdown — the plain share of a player's faceoff-started 5v5 shifts that began in the defensive / neutral / offensive zone (`DZ Start%` / `NZ Start%` / `OZ Start%`). Same play-by-play data and same faceoff-started-shift basis as DZI/NZI/OZI, shown alongside them on the Player List table and in a companion scatter chart (D-zone starts vs O-zone starts, one point per player). This is descriptive only — it does not feed into, adjust, or replace DZI/NZI/OZI. Source: `Zones/output/zone_time_raw.csv`, pooled across all regular seasons (no per-season or playoff breakdown exists for this specific cut yet). Season totals count regular-season games only (since 2026-12; earlier versions also counted playoff games in 2022-23 through 2024-25).
+Deployment context, on **NHL.com's definition** since 2026-12: every 5v5 faceoff (situation code 1551) counts for every skater on the ice when the puck drops, whether or not it began their shift.
+
+- `OZ Start% = OZ faceoffs / (OZ + DZ faceoffs)`. 50 is even.
+- `DZ Start% = 100 − OZ Start%`.
+- `NZ FO% = neutral-zone faceoffs / all faceoffs`. Context only, not part of NHL.com's number.
+
+This reproduces the OZ% column of NHL.com's skater "Percentages" report: 50 players checked for 2025-26, all within 0.1 points. Season totals count regular-season games only; pooled views sum the counts and then divide. Source: `Zones/output/zone_start_per_season.csv` and `zone_start_per_game.csv`, from `Zones/scripts/compute_zone_start_per_season.py`.
+
+**Before 2026-12** the app counted only faceoffs that began a player's shift, as a share of all three zones. An even split was about 33%, so the numbers could not be compared with other sites.
+
+These columns are descriptive. They do not feed OZI/DZI/NZI/TZI, ITI, NFI RAPM or cG RAPM, which classify faceoffs from play-by-play themselves. EZI is the one metric that uses OZ Start%.
 
 ---
 
@@ -588,7 +598,7 @@ ITI measures a player's own effect on 5v5 zone time, controlling for teammates, 
 **Update 2026-12-22: time-since-faceoff zone-start control (`iti/fit_iti.py`, the published version).**
 - **Problem:** the start control tagged only the stint that begins at a faceoff. Stints split at every line change, so the ice time after the first change counted as on-the-fly, although the puck stays tilted toward the faceoff zone for about 60 seconds. Players with heavy offensive-zone starts were flattered.
 - **Fix:** each stint is controlled by the zone of the last 5v5 faceoff and the time since it, in bins of 0-3, 3-6, 6-10, 10-15, 15-20, 20-30, 30-45 and 45-60 seconds. The base is more than 60 seconds, or no 5v5 faceoff in the run of play. Control columns aren't penalised. Zone time, player columns and alpha (1e5) are unchanged.
-- **Effect:** Spearman with the previous ITI is 0.97 (forwards) and 0.98 (defence). The correlation between ITI and OZ start share falls from 0.20 to 0.03 for forwards and from 0.42 to 0.31 for defence. Held-out R2 rises from 16.5% to 19.0%, nearly all of it from the controls rather than the players.
+- **Effect:** Spearman with the previous ITI is 0.97 (forwards) and 0.98 (defence). The correlation between ITI and OZ start share falls from 0.20 to 0.03 for forwards and from 0.42 to 0.31 for defence. Held-out R2 rises from 16.5% to 19.0%, nearly all of it from the controls rather than the players. (These use the old shift-start share. Against the NHL.com OZ Start% adopted in 2026-12, the published ITI correlates 0.03 for forwards and 0.32 for defence at 500+ minutes, so the reading is the same. ITI does not use the OZ Start% column and was not refit.)
 - **Split-half reliability:** 0.33 forwards / 0.54 defence, against 0.35 / 0.60 before. With OZ start share removed from both, it is 0.33 / 0.49 against 0.32 / 0.51, so most of the drop is repeatable deployment, not lost player signal.
 - The construction notes, gates and sensitivity results below describe the previous control (archived in `iti/superseded_stint_start_control/`). NFI RAPM and cG RAPM still use the stint-start control.
 
@@ -792,13 +802,13 @@ Each EDGE value shows a computed **(league / team) rank**, not NHL's own percent
 
 Added 2026-07: a 0–100 index (50 = position-group average) that relates EDGE's O-zone **time** to my PBP O-zone faceoff **starts**, to surface players who generate more O-zone time than their deployment alone would predict.
 
-**Construction — a regression RESIDUAL, not a straight difference.** A first version used `raw = EDGE OZ time% − OZ Start%` (a plain percentage-point difference — chosen over `EDGE OZ time% − (DZ Start% + NZ Start%)`, since with OZ+DZ+NZ Start% always summing to 100% that alternate form is algebraically identical to `(EDGE OZ time% + OZ Start% − 100)`, which rewards a player high on *both* axes rather than isolating the mismatch of interest). That plain-difference version turned out to be badly biased: `OZ Start%` has enormous deployment-driven spread (std ≈ 6.7, range 8–53) while `OZ time%` barely moves (std ≈ 2.4, range 35–50.5) — so a straight subtraction is dominated almost entirely by the (high-variance) starts term. Verified empirically: the plain difference correlated **−0.94** with `OZ Start%` itself, and an OLS fit of `OZ time% ~ OZ Start%` gave a slope of only **≈0.23–0.25** (a 40-point gap in starts predicts only a ~9–10-point gap in time, not the full 40 the plain subtraction assumes) — so the naive version was mostly just an inverted deployment metric, and its leaderboard was dominated by low-event defensive players with essentially no offensive talent represented.
+**Construction — a regression RESIDUAL, not a straight difference.** A plain difference, `EDGE OZ time% − OZ Start%`, is badly biased. `OZ Start%` varies a lot with deployment (2025-26 standard deviation 10.7 for forwards, 7.1 for defence) while `OZ time%` barely moves (about 1.8), so the difference is almost entirely an inverted deployment number: it correlates **−0.97 to −0.99** with `OZ Start%`. Starts also predict time far less than one-for-one. The fitted slope is about **0.07** for forwards and **0.14** for defence in 2025-26, so 10 more points of OZ Start% go with roughly 1 more point of O-zone time.
 
 **Fix:** fit a position-group-specific OLS regression of `OZ time%` on `OZ Start%`, and use the **residual** as `raw`:
 
 `raw = OZ time% − (intercept + slope × OZ Start%)`
 
-fit separately for forwards and defense (least squares, `OZ Start%` as the sole predictor, fit over players clearing the ≥200 ES-min floor). By construction an OLS residual is exactly uncorrelated with the predictor — verified: correlation with `OZ Start%` is **0.0000** — so `raw` isolates "time beyond what your own starts predict" rather than restating deployment. The resulting leaderboard is a genuine mix of offensive stars and possession-driving depth players across the full range of `OZ Start%`.
+fit separately for forwards and defense (least squares, `OZ Start%` as the sole predictor, fit over players clearing the ≥200 ES-min floor). By construction an OLS residual is exactly uncorrelated with the predictor — verified: correlation with `OZ Start%` is **0.00** in every season — so `raw` isolates "time beyond what your own starts predict" rather than restating deployment. The resulting leaderboard is a genuine mix of offensive stars and possession-driving depth players across the full range of `OZ Start%`.
 
 - **Positive** → converts O-zone time beyond what the starts alone predict (driving play beyond deployment).
 - **Negative** → O-zone starts aren't converting into O-zone time (sheltered but not producing).
@@ -808,7 +818,9 @@ Recentred exactly like OZI/DZI/NZI/TZI: `EZI = clip(50 + (raw − position-group
 
 **Basis:** EZI uses the **even-strength** EDGE O-zone time% (following the EDGE OZ% scope toggle, which defaults to EV) so the time term shares the 5v5 basis of `OZ Start%` — if all-situations O-zone time were used against 5v5 starts, power-play O-zone shelter would leak into the residual and read as play-driving. Switching the toggle to all-situations re-fits EZI on that basis too.
 
-**Availability:** regular season only (single season, 2yr, 4yr pool) — playoffs has no zone-start data, so EZI isn't computed there. Team-scoped and league-wide scatters (EDGE O-zone time% vs D/N-zone Start%, the two raw ingredients) sit alongside the leaderboard column so a mismatch is visible directly, not just collapsed into the single EZI number.
+**Refit in 2026-12** on NHL.com's OZ Start% (see above). Starts now explain more of the variation in O-zone time in almost every season (2025-26 R²: forwards 0.13 → 0.18, defence 0.21 → 0.30).
+
+**Availability:** regular season only (single season, 2yr, 4yr pool) — playoffs has no zone-start data, so EZI isn't computed there. Team-scoped and league-wide scatters (EDGE O-zone time% vs DZ Start%, which is 100 − OZ Start%) sit alongside the leaderboard column so a mismatch is visible directly, not just collapsed into the single EZI number.
 
 ---
 

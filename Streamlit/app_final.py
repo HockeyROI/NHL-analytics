@@ -600,9 +600,9 @@ _ABBR_FULL = {
     "DZI": "Defensive Zone Impact — O-zone time after defensive-zone faceoffs (0–100, 50 = average)",
     "NZI": "Neutral Zone Impact — O-zone time after neutral-zone faceoffs (0–100, 50 = average)",
     "TZI": "Transitional Zone Impact — O-zone minus D-zone time after neutral-zone faceoffs (0–100, 50 = average)",
-    "OZ Start%": "Offensive-Zone Start % — share of faceoff-started shifts beginning in the O-zone",
-    "DZ Start%": "Defensive-Zone Start % — share of faceoff-started shifts beginning in the D-zone",
-    "NZ Start%": "Neutral-Zone Start % — share of faceoff-started shifts beginning in the N-zone",
+    "OZ Start%": "Offensive-Zone Start % — O-zone share of the O-zone + D-zone 5v5 faceoffs a player was on the ice for (NHL.com's OZ%). 50 = even",
+    "DZ Start%": "Defensive-Zone Start % — 100 − OZ Start%",
+    "NZ FO%": "Neutral-Zone Faceoff % — share of ALL a player's on-ice 5v5 faceoffs taken in the neutral zone. Context only; not part of OZ/DZ Start%",
     # Net Front Impact family
     "NFI%": "Net Front Impact %",
     "NFI-A/60": "Net Front Impact — Attack per 60 minutes",
@@ -1128,8 +1128,11 @@ def render_methodology() -> None:
             "established drivers like Crosby and MacKinnon poorly), and it validates against NHL "
             "EDGE zone time. The OZI/DZI/NZI/TZI indices are kept on the <b>Teams</b> tab and as a "
             "<b>post-faceoff diagnostic</b> (what happens on shifts that start with a neutral-zone "
-            "draw), not as a player ranking. <b>D/N/O Start%</b> remains alongside ITI as deployment "
-            "context — the share of a player's faceoff-started shifts that began in each zone.",
+            "draw), not as a player ranking. <b>OZ/DZ Start%</b> remains alongside ITI as deployment "
+            "context: <b>OZ Start%</b> is the O-zone share of the O-zone and D-zone 5v5 faceoffs a "
+            "player was on the ice for (NHL.com's definition, 50 = even), <b>DZ Start%</b> is the "
+            "other side of that split, and <b>NZ FO%</b> is the neutral-zone share of all his 5v5 "
+            "faceoffs.",
         )
         + _meth_framework(
             "Adjusted impact (RAPM) &amp; Primary Points",
@@ -1170,8 +1173,8 @@ def render_methodology() -> None:
             "<br><br>"
             "A <b>different measurement basis</b> than the zone metrics above: EDGE tracks "
             "continuously across all-situations or even-strength TOI (toggle-able for OZ%); "
-            "NZI/DZI/OZI and D/N/O Start% track puck/faceoff position after strict-5v5 faceoffs "
-            "only — do not read EDGE zone-time% as the same metric as those. Each EDGE value shows "
+            "NZI/DZI/OZI track puck position after strict-5v5 faceoffs and OZ/DZ Start% counts the "
+            "5v5 faceoffs themselves — do not read EDGE zone-time% as the same metric as those. Each EDGE value shows "
             "a computed (league / team) rank rather than NHL's own percentile, matching every other "
             "ranked column in the app; pooled/2yr views are a games-played-weighted average across "
             "seasons, regular season only."
@@ -1179,10 +1182,10 @@ def render_methodology() -> None:
             "<b>EZI (EDGE Zone Impact)</b> relates a player's O-zone time to their O-zone faceoff "
             "starts: a 0–100 index (50 = position-group average) built from a <b>regression "
             "residual</b>, not a plain difference. <code>OZ time% − OZ Start%</code> sounds right "
-            "but is badly biased — Start% swings far more with deployment (std≈6.7) than O-zone "
-            "time actually does (std≈2.4), so a plain subtraction correlated −0.94 with Start% "
+            "but is badly biased — Start% swings far more with deployment (std≈7–11) than O-zone "
+            "time actually does (std≈1.8), so a plain subtraction correlates about −0.98 with Start% "
             "itself, i.e. it was mostly just an inverted deployment metric. EZI instead fits "
-            "<code>OZ time% ~ OZ Start%</code> per position group (slope ≈0.23–0.25 — starts "
+            "<code>OZ time% ~ OZ Start%</code> per position group (slope ≈0.07 forwards, 0.14 defense — starts "
             "predict time far more weakly than 1-for-1) and uses the residual: positive means a "
             "player earns more O-zone time than their own starts predict (driving play beyond "
             "deployment), negative means sheltered starts aren't converting into time. The residual "
@@ -2709,22 +2712,16 @@ def _add_ezi(base: pd.DataFrame) -> pd.DataFrame:
     actually predict time.
 
     A naive raw = OZ time% − OZ Start% implicitly assumes starts predict time
-    1-for-1. They don't: OZ Start% has huge deployment-driven spread (std≈6.7,
-    range 8–53) while OZ time% barely moves (std≈2.4, range 35–50.5) —
-    possession/tempo dominates over the starting whistle far more than
-    deployment does. An OLS fit of OZ time% on OZ Start% (position-group-
-    specific, verified 2026-07) gives a slope of only ≈0.23-0.25: a 40-point
-    gap in starts predicts only a ~9-10-point gap in time. The naive
-    subtraction therefore over-penalizes high-Start% players and over-rewards
-    low-Start% players by roughly 4x — confirmed empirically: naive-diff
-    correlated −0.94 with OZ Start% itself, meaning it was mostly just an
-    inverted deployment metric, not a real skill residual (the leaderboard
-    was dominated by low-event defensive players; zero offensive stars).
+    1-for-1. They don't: OZ Start% has a large deployment-driven spread
+    (2025-26 std 10.7 F / 7.1 D) while OZ time% barely moves (std≈1.8). An OLS
+    fit of OZ time% on OZ Start% (position-group-specific) has a slope of only
+    ≈0.07 F / 0.14 D, so the naive difference correlates −0.97 to −0.99 with
+    OZ Start% itself: an inverted deployment metric, not a skill residual.
 
     Fix: raw = OZ time% − (intercept + slope × OZ Start%), i.e. the actual
     regression RESIDUAL, fit separately per position group (least squares,
     OZ Start% as the sole predictor). By construction this residual is
-    exactly uncorrelated with OZ Start% (verified: 0.0000), so it isolates
+    exactly uncorrelated with OZ Start% (verified: 0.00), so it isolates
     "time beyond what your own starts predict" rather than restating
     deployment. Positive = converts O-zone time beyond what the starts alone
     would suggest; negative = starts aren't converting into time.
@@ -2996,7 +2993,7 @@ _PLAYER_RANK_COLS = ["NFI%", "RelNFI%", "RelNFI-A%", "RelNFI-S%", "NFI-A/60",
                      "Elite Exposure F%", "Elite Exposure D%", "Elite Exposure%",
                      "Elite Support%", "Elite xGF%", "Mid xGF%", "Easy xGF%",
                      "Elite ixG", "Mid ixG", "Easy ixG",
-                     "DZ Start%", "NZ Start%", "OZ Start%",
+                     "DZ Start%", "NZ FO%", "OZ Start%",
                      "RelNFI-QG%", "NFI-QG%", "RelxG%", "RelxG-QG%", "xG-QG%",
                      "xGF/60", "xGA/60", "RelxG-F%", "RelxG-A%",
                      "xG-QG-F%", "xG-QG-A%", "NFI-QG-A%", "NFI-QG-S%",
@@ -3296,20 +3293,15 @@ def _player_trend(pid: int) -> pd.DataFrame:
                 _rate_src[["season", "EDGE Distance/60"]],
                 on="season", how="outer")
 
-    # D/N/O Start% — real per-season data (Zones/output/zone_start_per_season.csv).
+    # OZ/DZ Start% — real per-season data (Zones/output/zone_start_per_season.csv).
     _zs = load_zone_start_per_season_raw()
     if not _zs.empty:
         _zsp = _zs[_zs["player_id"] == pid].copy()
         if not _zsp.empty:
-            _tot = (_zsp["oz_faceoff_shifts"] + _zsp["dz_faceoff_shifts"]
-                    + _zsp["nz_faceoff_shifts"])
-            _okz = _tot > 0
-            _zsp["OZ Start%"] = np.where(_okz, _zsp["oz_faceoff_shifts"] / _tot * 100, np.nan)
-            _zsp["DZ Start%"] = np.where(_okz, _zsp["dz_faceoff_shifts"] / _tot * 100, np.nan)
-            _zsp["NZ Start%"] = np.where(_okz, _zsp["nz_faceoff_shifts"] / _tot * 100, np.nan)
-            trend = trend.merge(_zsp[["season", "OZ Start%", "DZ Start%", "NZ Start%"]],
+            _zsp = _add_zone_start_shares(_zsp)
+            trend = trend.merge(_zsp[["season", "OZ Start%", "DZ Start%", "NZ FO%"]],
                                 on="season", how="outer")
-    for _c in ("DZ Start%", "NZ Start%", "OZ Start%"):
+    for _c in ("DZ Start%", "NZ FO%", "OZ Start%"):
         if _c not in trend.columns:
             trend[_c] = np.nan
 
@@ -3511,13 +3503,8 @@ def _player_season_ranks(pid: int, same_pos: bool = False, team=None) -> dict:
                 out[m] = d
     zs = load_zone_start_per_season_raw()
     if not zs.empty:
-        zs = zs.copy()
-        _tot = zs["oz_faceoff_shifts"] + zs["dz_faceoff_shifts"] + zs["nz_faceoff_shifts"]
-        _okz = _tot > 0
-        zs["OZ Start%"] = np.where(_okz, zs["oz_faceoff_shifts"] / _tot * 100, np.nan)
-        zs["DZ Start%"] = np.where(_okz, zs["dz_faceoff_shifts"] / _tot * 100, np.nan)
-        zs["NZ Start%"] = np.where(_okz, zs["nz_faceoff_shifts"] / _tot * 100, np.nan)
-        for m in ("OZ Start%", "DZ Start%", "NZ Start%"):
+        zs = _add_zone_start_shares(zs)
+        for m in ("OZ Start%", "DZ Start%", "NZ FO%"):
             d = {}
             for ssn in PROFILE_SEASONS:
                 sub = _byid(zs[zs["season"] == ssn], ssn)
@@ -3644,7 +3631,7 @@ _P2YR_MAP = {"NFI%": "NFI_pct", "RelNFI%": "RelNFI_pct", "RelNFI-A%": "RelNFI_F_
              "RelxG-QG-F%": "RelxG-QG-F%", "RelxG-QG-A%": "RelxG-QG-A%",
              "RelNFI-QG-A%": "RelNFI-QG-A%", "RelNFI-QG-S%": "RelNFI-QG-S%",
              "PDO": "PDO", "PDOxG": "PDOxG",
-             "DZ Start%": "DZ Start%", "NZ Start%": "NZ Start%", "OZ Start%": "OZ Start%",
+             "DZ Start%": "DZ Start%", "NZ FO%": "NZ FO%", "OZ Start%": "OZ Start%",
              # EDGE — the 2yr frame carries these under their RAW column names
              # (the display rename only happens in render_players' own table).
              **{disp: raw for raw, disp in _EDGE_REN.items()}}
@@ -3673,7 +3660,7 @@ def _drill_order() -> list[str]:
     # ITI is a single 3-season-pooled number) alongside the faceoff-start shares.
     # ITI (pooled zone-time RAPM) sits right after the faceoff-start shares, then
     # the per-season zone indices as the detailed breakdown.
-    zone_cols = (["DZ Start%", "NZ Start%", "OZ Start%"] + _RAPM_COLS_OF["iti"]
+    zone_cols = (["DZ Start%", "NZ FO%", "OZ Start%"] + _RAPM_COLS_OF["iti"]
                  + ["OZI", "DZI", "NZI", "TZI"])
     # Grouped raw+rel so the table above the charts mirrors the paired bars:
     # each Quality-Games metric sits next to its relative (on/off) counterpart.
@@ -3705,7 +3692,7 @@ def _drill_formats() -> dict:
         _b[c] = lambda v: f"{v:+.2f}"
     for c in ("NFI-A/60", "NFI-S/60", "OZI", "DZI", "NZI", "TZI"):
         _b[c] = lambda v: f"{v:.1f}"
-    for c in ("DZ Start%", "NZ Start%", "OZ Start%"):
+    for c in ("DZ Start%", "NZ FO%", "OZ Start%"):
         _b[c] = lambda v: f"{v:.1f}%"
     for c in ("Elite Exposure F%", "Elite Exposure D%", "Elite Exposure%", "Elite Support%",
               "Elite xGF%", "Mid xGF%", "Easy xGF%"):
@@ -3782,7 +3769,7 @@ def _player_profile_table(pid: int, same_pos: bool = False, families=None,
     #                      Player List: the drill-in stays identity-only).
     if families is not None:
                    # narrow to the selected metric families (a column may belong
-                   # to more than one family, e.g. D/N/O Start% under both Zone
+                   # to more than one family, e.g. OZ/DZ Start% under both Zone
                    # Impact and EDGE — show it if ANY selected family claims it)
         _fam_of = {}
         for fam, fcols in PLAYER_FAMILY_COLS.items():
@@ -5037,7 +5024,7 @@ def load_game_meta() -> pd.DataFrame:
 
 @st.cache_data(show_spinner=False, ttl=3600)
 def load_zone_start_per_game() -> pd.DataFrame:
-    """Per-(player, game) O/D/N faceoff-start shares (compute_zone_start_per_season
+    """Per-(player, game) 5v5 zone-start shares (compute_zone_start_per_season
     → zone_start_per_game.csv)."""
     fp = ZONES / "output" / "zone_start_per_game.csv"
     return pd.read_csv(fp) if fp.exists() else pd.DataFrame()
@@ -5152,7 +5139,7 @@ def _game_log_frame(pid: int, season: int, bucket: str) -> pd.DataFrame:
       elite_context_by_game    Elite Exposure/Support, Elite/Mid/Easy xGF% & ixG
       ccg_events_by_season     CCG (+ teammates' rate for Rel-CCG)
       box_pbp_by_game          the full box score
-      zone_start_per_game      D/N/O Start%"""
+      zone_start_per_game      OZ/DZ Start%"""
     mats = SITUATION_BUCKETS.get(bucket, ["5v5"])
     frames = []
 
@@ -5350,7 +5337,7 @@ def _game_log_frame(pid: int, season: int, bucket: str) -> pd.DataFrame:
     if not zs.empty:
         z = zs[(zs["player_id"] == pid) & (zs["season"] == season)].set_index("game_id")
         if not z.empty:
-            frames.append(z[["OZ Start%", "DZ Start%", "NZ Start%"]])
+            frames.append(z[["OZ Start%", "DZ Start%", "NZ FO%"]])
 
     if not frames:
         return pd.DataFrame()
@@ -5647,7 +5634,7 @@ def _render_player_profile(pid: int, same_pos: bool = False, families=None,
                    "Zone Impact index 0–100 (OZI, DZI, NZI, TZI) — 50 = average",
                    ["OZI", "DZI", "NZI", "TZI"], ydomain=[30, 70])),
             ("Zone Impact", lambda: _chart(
-                   "D/O Zone Start% (faceoff-started 5v5 shifts)",
+                   "OZ / DZ Start% (5v5 faceoffs, 50 = even)",
                    ["OZ Start%", "DZ Start%"])),
             ("Net Front Impact", lambda: _chart(
                    "Raw net-front rate per 60 (NFI-A/60, NFI-S/60)",
@@ -5745,7 +5732,7 @@ def _render_team_scatters(season_label: str, same_pos: bool,
         _my_team = str(_me.iloc[0])
     if not _my_team:
         return
-    # Uses the page's actual season filter now that D/N/O Start% has a
+    # Uses the page's actual season filter now that OZ/DZ Start% has a
     # real per-season cut (previously force-pooled to always have Start%
     # data, which meant a team's roster here could include players from
     # any of the last 4 seasons — e.g. a long-retired player still
@@ -5822,9 +5809,9 @@ def _render_team_scatters(season_label: str, same_pos: bool,
                     f"xG%</h4>", unsafe_allow_html=True)
         _iti_xg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                        year_label=_yl)
-    if {"DZ Start%", "OZ Start%"}.issubset(_team_frame.columns):
-        st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>Zone Starts: D-Zone "
-                    f"vs O-Zone</h4>", unsafe_allow_html=True)
+    if {"NZ FO%", "OZ Start%"}.issubset(_team_frame.columns):
+        st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>Zone Starts: O-Zone "
+                    f"Share vs Neutral-Zone Share</h4>", unsafe_allow_html=True)
         _zone_start_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                            year_label=_yl)
     if {"EDGE DZ%", "EDGE OZ%"}.issubset(_team_frame.columns):
@@ -5832,9 +5819,9 @@ def _render_team_scatters(season_label: str, same_pos: bool,
                     f"O-Zone Time%</h4>", unsafe_allow_html=True)
         _edge_zone_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                           year_label=_yl)
-    if {"EDGE OZ%", "DZ Start%", "NZ Start%"}.issubset(_team_frame.columns):
+    if {"EDGE OZ%", "DZ Start%"}.issubset(_team_frame.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>EZI: EDGE O-Zone "
-                    f"Time vs Non-O-Zone Starts</h4>", unsafe_allow_html=True)
+                    f"Time vs D-Zone Starts</h4>", unsafe_allow_html=True)
         _ezi_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                     year_label=_yl)
     if {"EDGE Top Speed", "EDGE Bursts 20+"}.issubset(_team_frame_allpos.columns):
@@ -5930,41 +5917,33 @@ def load_zone_playoffs() -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner=False, ttl=3600)
-def load_zone_start_pooled() -> pd.DataFrame:
-    """Per-player faceoff-START zone split (D/N/O), pooled across all regular
-    seasons, from Zones/output/zone_time_raw.csv — MY PBP data (faceoff-started
-    5v5 shifts), player_id-keyed. Presentation only: shares of
-    oz/dz/nz_faceoff_shifts — does not touch OZI/NZI/DZI."""
-    fp = ZONES / "output" / "zone_time_raw.csv"
-    if not fp.exists():
-        return pd.DataFrame()
-    d = pd.read_csv(fp, usecols=["player_id", "oz_faceoff_shifts",
-                                  "dz_faceoff_shifts", "nz_faceoff_shifts"])
-    total = d["oz_faceoff_shifts"] + d["dz_faceoff_shifts"] + d["nz_faceoff_shifts"]
-    ok = total > 0
-    d["OZ Start%"] = np.where(ok, d["oz_faceoff_shifts"] / total * 100, np.nan)
-    d["DZ Start%"] = np.where(ok, d["dz_faceoff_shifts"] / total * 100, np.nan)
-    d["NZ Start%"] = np.where(ok, d["nz_faceoff_shifts"] / total * 100, np.nan)
-    return d[["player_id", "OZ Start%", "DZ Start%", "NZ Start%"]]
-
-
-@st.cache_data(show_spinner=False, ttl=3600)
 def load_zone_start_per_season_raw() -> pd.DataFrame:
-    """Per-player, per-season faceoff-START zone split (D/N/O) RAW SHIFT
-    COUNTS, from Zones/output/zone_start_per_season.csv — same underlying
-    PBP faceoff-shift classification as load_zone_start_pooled, just kept
-    per-season instead of pre-collapsed, so any scope (single season, 2yr,
-    4yr pooled) can compute its own Start% via ratio-of-sums. No minimum-
-    sample floor (a descriptive "who starts where" share, not a rating)."""
+    """Per-player, per-season 5v5 faceoff COUNTS by zone (every faceoff the
+    player was on the ice for — NHL.com's basis), from
+    Zones/output/zone_start_per_season.csv. Counts, so any scope can compute
+    its own Start% by ratio-of-sums. No minimum-sample floor (a descriptive
+    "who starts where" share, not a rating)."""
     fp = ZONES / "output" / "zone_start_per_season.csv"
     if not fp.exists():
         return pd.DataFrame()
     return pd.read_csv(fp, dtype={"season": str})
 
 
+def _add_zone_start_shares(d: pd.DataFrame) -> pd.DataFrame:
+    """OZ Start% = OZ / (OZ + DZ) faceoffs (NHL.com's formula, 50 = even),
+    DZ Start% = 100 − OZ Start%, NZ FO% = NZ share of all faceoffs."""
+    d = d.copy()
+    ends = d["oz_faceoffs"] + d["dz_faceoffs"]
+    total = ends + d["nz_faceoffs"]
+    d["OZ Start%"] = d["oz_faceoffs"] / ends.where(ends > 0) * 100
+    d["DZ Start%"] = d["dz_faceoffs"] / ends.where(ends > 0) * 100
+    d["NZ FO%"] = d["nz_faceoffs"] / total.where(total > 0) * 100
+    return d
+
+
 def _zone_start_rate(scope_key: str) -> pd.DataFrame:
-    """D/N/O Start% for one scope, via ratio-of-sums over the per-season raw
-    faceoff-shift counts (sum across the scope's seasons, then compute the
+    """OZ/DZ Start% for one scope, via ratio-of-sums over the per-season raw
+    faceoff counts (sum across the scope's seasons, then compute the
     share once) — the same pattern as _xg_onice_rates/_edge_distance_rate,
     so a single season, the 2yr pool, and the 4yr pool are all internally
     consistent instead of one being a different aggregation method."""
@@ -5980,14 +5959,9 @@ def _zone_start_rate(scope_key: str) -> pd.DataFrame:
     if sub.empty:
         return pd.DataFrame()
     g = sub.groupby("player_id").agg(
-        _oz=("oz_faceoff_shifts", "sum"), _dz=("dz_faceoff_shifts", "sum"),
-        _nz=("nz_faceoff_shifts", "sum")).reset_index()
-    total = g["_oz"] + g["_dz"] + g["_nz"]
-    ok = total > 0
-    g["OZ Start%"] = np.where(ok, g["_oz"] / total * 100, np.nan)
-    g["DZ Start%"] = np.where(ok, g["_dz"] / total * 100, np.nan)
-    g["NZ Start%"] = np.where(ok, g["_nz"] / total * 100, np.nan)
-    return g[["player_id", "OZ Start%", "DZ Start%", "NZ Start%"]]
+        oz_faceoffs=("oz_faceoffs", "sum"), dz_faceoffs=("dz_faceoffs", "sum"),
+        nz_faceoffs=("nz_faceoffs", "sum")).reset_index()
+    return _add_zone_start_shares(g)[["player_id", "OZ Start%", "DZ Start%", "NZ FO%"]]
 
 
 def _build_players_frame(season_label: str, playoffs: bool = False) -> tuple[pd.DataFrame, bool]:
@@ -6242,17 +6216,17 @@ PLAYER_FAMILY_COLS = {
     # (the OZI/DZI/NZI/TZI indices are kept out of the leaderboard's column list), but
     # the family still CLAIMS OZI/DZI/NZI/TZI so the per-season drill-in shows them as
     # the detailed breakdown + faceoff-start shares.
-    "Zone Impact": ["DZ Start%", "NZ Start%", "OZ Start%",
+    "Zone Impact": ["DZ Start%", "NZ FO%", "OZ Start%",
                     "ITI", "ITI CI", "ITI-A", "ITI-A CI", "ITI-S", "ITI-S CI",
                     "OZI", "DZI", "NZI", "TZI"],
     # NHL EDGE tracking — a separate basis than NZI/DZI/OZI (player-position,
     # all-situations/EV tracking vs strict 5v5 faceoff-started PBP). See
-    # edge/README.md. D/N/O Start% is NOT EDGE data (it's my own PBP faceoff
+    # edge/README.md. OZ/DZ Start% is NOT EDGE data (it's my own PBP faceoff
     # data), but it's shown here too (as well as under Zone Impact) since it's
     # directly comparable context alongside EDGE's own zone-time% — the
     # methodology tab spells out the different source/definition so it's not
     # mistaken for an EDGE-API stat.
-    "EDGE": _EDGE_VALUE_DISP + ["DZ Start%", "NZ Start%", "OZ Start%"],
+    "EDGE": _EDGE_VALUE_DISP + ["DZ Start%", "NZ FO%", "OZ Start%"],
     # Box score — NHL counting stats (all situations; not situation-filtered).
     "Box Score": BOX_FAMILY_COLS,
     # Shot Charts — NOT table columns. A special family: when a TEAM is selected it
@@ -6270,7 +6244,7 @@ _LB_PARITY_COLS = ["GP"] + [c for c in dict.fromkeys(
 
 def _team_scatter_frame(season_label: str, team: str = None) -> pd.DataFrame:
     """Player-level frame with everything the 4 team-scatter charts need (PDO,
-    xG, NFI%, D/N/O Start%, EDGE speed/bursts) — one shared build so the main
+    xG, NFI%, OZ/DZ Start%, EDGE speed/bursts) — one shared build so the main
     leaderboard and the drill-in's auto team-scatters use identical data.
     Optionally filtered to one team."""
     base, _ = _build_players_frame(season_label)
@@ -6441,12 +6415,15 @@ def _pdo_nfi_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", h
 
 def _zone_start_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
                         domain_df: pd.DataFrame = None, year_label: str = None) -> None:
-    if not {"DZ Start%", "OZ Start%"}.issubset(df.columns):
+    """OZ Start% vs neutral-zone faceoff share. (DZ Start% is 100 − OZ Start%,
+    so plotting those two against each other would just draw a line.)"""
+    if not {"NZ FO%", "OZ Start%"}.issubset(df.columns):
         return
     _scatter_with_labels(
-        df, "DZ Start%", "OZ Start%", "DZ Start%", "OZ Start%",
+        df, "NZ FO%", "OZ Start%", "NZ FO% (neutral share of all faceoffs)", "OZ Start% (50 = even)",
         f"zone-start-scatter{dl_suffix}",
-        "Faceoff-started 5v5 shifts, one point per player.",
+        "Every 5v5 faceoff a player was on the ice for, one point per player. Higher = more "
+        "O-zone than D-zone faceoffs; further right = more of them in the neutral zone.",
         team_scoped, highlight_name=highlight_name, domain_df=domain_df,
         year_label=year_label)
 
@@ -6467,21 +6444,16 @@ def _edge_zone_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "",
 
 def _ezi_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
                  domain_df: pd.DataFrame = None, year_label: str = None) -> None:
-    """EDGE O-zone TIME vs non-O-zone faceoff STARTS (DZ Start% + NZ Start%) —
+    """EDGE O-zone TIME vs D-zone faceoff STARTS (DZ Start% = 100 − OZ Start%) —
     the two raw ingredients behind EZI, plotted directly so a mismatch (low
     starts, high time, or the reverse) is visible as distance from the
     diagonal rather than collapsed into the single EZI number."""
-    if not {"EDGE OZ%", "DZ Start%", "NZ Start%"}.issubset(df.columns):
+    if not {"EDGE OZ%", "DZ Start%"}.issubset(df.columns):
         return
-    d = df.copy()
-    d["D/N Start%"] = d["DZ Start%"] + d["NZ Start%"]
-    if domain_df is not None and not domain_df.empty and {"DZ Start%", "NZ Start%"}.issubset(domain_df.columns):
-        domain_df = domain_df.copy()
-        domain_df["D/N Start%"] = domain_df["DZ Start%"] + domain_df["NZ Start%"]
     _scatter_with_labels(
-        d, "EDGE OZ%", "D/N Start%", "EDGE O-Zone Time%", "D/N-Zone Start% (100 − OZ Start%)",
+        df, "EDGE OZ%", "DZ Start%", "EDGE O-Zone Time%", "DZ Start% (100 − OZ Start%)",
         f"ezi-scatter{dl_suffix}",
-        "NHL EDGE O-zone time vs non-O-zone faceoff starts — top-right = EZI "
+        "NHL EDGE O-zone time vs D-zone faceoff starts — top-right = EZI "
         "outperformers (low O-zone starts, high O-zone time); bottom-left = "
         "underperformers (sheltered starts that aren't converting to time).",
         team_scoped, highlight_name=highlight_name, domain_df=domain_df,
@@ -7138,7 +7110,7 @@ def render_players() -> None:
             "NFI RAPM-S", "NFI RAPM-S CI",
             "RelNFI%", "RelNFI-A%", "RelNFI-S%", "NFI%", "NFI-A/60", "NFI-S/60",
             # ITI (3-season pooled) replaces the retired OZI/DZI/NZI/TZI player indices.
-            "DZ Start%", "NZ Start%", "OZ Start%",
+            "DZ Start%", "NZ FO%", "OZ Start%",
             "ITI", "ITI CI", "ITI-A", "ITI-A CI", "ITI-S", "ITI-S CI",
             *_EDGE_VALUE_DISP, *_SIT_PLAIN, *BOX_FAMILY_COLS]
     # Zone now populates for single seasons too (per-season files), so it is no
@@ -7146,7 +7118,7 @@ def render_players() -> None:
     cols = [c for c in cols if c in df.columns]
     # Metric-family display: identity columns (no family) always show; a family's
     # columns show only when that family is selected. Nothing selected = identity
-    # columns only. A column may belong to more than one family (e.g. D/N/O
+    # columns only. A column may belong to more than one family (e.g. OZ/DZ
     # Start% under both Zone Impact and EDGE) — show it if ANY selected family
     # claims it.
     _fam_of = {}
@@ -7212,7 +7184,7 @@ def render_players() -> None:
     for c in ("Elite ixG", "Mid ixG", "Easy ixG"):
         if c in disp.columns:
             fmt[c] = lambda x: "—" if pd.isna(x) else f"{x:.2f}"
-    for c in ("OZ Start%", "DZ Start%", "NZ Start%"):
+    for c in ("OZ Start%", "DZ Start%", "NZ FO%"):
         if c in disp.columns:
             fmt[c] = lambda x: "—" if pd.isna(x) else f"{x:.1f}%"
     for c in ("EDGE OZ%", "EDGE OZ% (EV)", "EDGE NZ%", "EDGE DZ%"):
@@ -7306,13 +7278,13 @@ def render_players() -> None:
                       key=f"players_tbl_{_gen}")
 
     if playoffs:
-        start_note = " · D/N/O Start% pooled across playoffs"
+        start_note = " · zone starts pooled across playoffs"
     elif SEASON_KEY.get(season_label) == "pooled_2yr":
-        start_note = " · D/N/O Start% pooled 2024-25 + 2025-26"
+        start_note = " · zone starts pooled 2024-25 + 2025-26"
     elif is_pooled:
-        start_note = " · D/N/O Start% pooled across all seasons"
+        start_note = " · zone starts pooled across all seasons"
     else:
-        start_note = " · D/N/O Start% for this season"
+        start_note = " · zone starts for this season"
     # RAPM legend (NFI RAPM / ITI / cG RAPM are the same 3-season-pooled values in
     # every scope). ● = interval clears zero; ⚠ = collinearity-flagged.
     rapm_note = (" · **NFI RAPM / ITI / cG RAPM** are 3-season pooled (2023-24 to "
@@ -7413,9 +7385,9 @@ def render_players() -> None:
                     unsafe_allow_html=True)
         _iti_xg_scatter(df, _team_scoped, year_label=scope_label)
 
-    if {"DZ Start%", "OZ Start%"}.issubset(df.columns):
-        st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>Zone Starts: D-Zone vs "
-                    f"O-Zone</h4>", unsafe_allow_html=True)
+    if {"NZ FO%", "OZ Start%"}.issubset(df.columns):
+        st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>Zone Starts: O-Zone Share "
+                    f"vs Neutral-Zone Share</h4>", unsafe_allow_html=True)
         _zone_start_scatter(df, _team_scoped, year_label=scope_label)
 
     if {"EDGE DZ%", "EDGE OZ%"}.issubset(df.columns):
@@ -7423,9 +7395,9 @@ def render_players() -> None:
                     f"O-Zone Time%</h4>", unsafe_allow_html=True)
         _edge_zone_scatter(df, _team_scoped, year_label=scope_label)
 
-    if {"EDGE OZ%", "DZ Start%", "NZ Start%"}.issubset(df.columns):
+    if {"EDGE OZ%", "DZ Start%"}.issubset(df.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>EZI: EDGE O-Zone "
-                    f"Time vs Non-O-Zone Starts</h4>", unsafe_allow_html=True)
+                    f"Time vs D-Zone Starts</h4>", unsafe_allow_html=True)
         _ezi_scatter(df, _team_scoped, year_label=scope_label)
 
     if {"EDGE Top Speed", "EDGE Bursts 20+"}.issubset(df.columns):
@@ -9955,7 +9927,7 @@ def render_trade_analyzer() -> None:
             # Zone Impact + zone starts
             _zone_line_chart_compare(_trends)
             _trade_line_compare(_trends, ["OZ Start%", "DZ Start%"],
-                "D/O Zone Start% (faceoff-started 5v5 shifts) over time, per player.",
+                "OZ / DZ Start% (5v5 faceoffs, 50 = even) over time, per player.",
                 "Trade-ZoneStart")
             # Elite Exposure (part of Player Ratings)
             _trade_line_compare(_trends, ["Elite Exposure%", "Elite Support%", "Elite xGF%"],
@@ -10016,13 +9988,13 @@ def render_trade_analyzer() -> None:
             st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>EDGE: "
                         "D-Zone vs O-Zone Time%</h4>", unsafe_allow_html=True)
             _edge_zone_scatter(_sf, True, dl_suffix="-trade", domain_df=_full, year_label=_tyl)
-        if {"DZ Start%", "OZ Start%"}.issubset(_sf.columns):
+        if {"NZ FO%", "OZ Start%"}.issubset(_sf.columns):
             st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>Zone "
-                        "Starts: D-Zone vs O-Zone</h4>", unsafe_allow_html=True)
+                        "Starts: O-Zone Share vs Neutral-Zone Share</h4>", unsafe_allow_html=True)
             _zone_start_scatter(_sf, True, dl_suffix="-trade", domain_df=_full, year_label=_tyl)
-        if {"EDGE OZ%", "DZ Start%", "NZ Start%"}.issubset(_sf.columns):
+        if {"EDGE OZ%", "DZ Start%"}.issubset(_sf.columns):
             st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>EZI: "
-                        "EDGE O-Zone Time vs Non-O-Zone Starts</h4>", unsafe_allow_html=True)
+                        "EDGE O-Zone Time vs D-Zone Starts</h4>", unsafe_allow_html=True)
             _ezi_scatter(_sf, True, dl_suffix="-trade", domain_df=_full, year_label=_tyl)
         if {"EDGE Top Speed", "EDGE Bursts 20+"}.issubset(_sf.columns):
             _edge_speed_scatter(_sf, True, dl_suffix="-trade", domain_df=_full, year_label=_tyl,
