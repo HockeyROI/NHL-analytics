@@ -457,7 +457,7 @@ Only **OZI** has a working linemate-adjusted variant (`OZI_L`). Linemate adjustm
 
 ### D/N/O Start% (presentation layer, not a new metric)
 
-Added 2026-07: a per-player faceoff-**start**-zone breakdown — the plain share of a player's faceoff-started 5v5 shifts that began in the defensive / neutral / offensive zone (`DZ Start%` / `NZ Start%` / `OZ Start%`). Same play-by-play data and same faceoff-started-shift basis as DZI/NZI/OZI, shown alongside them on the Player List table and in a companion scatter chart (D-zone starts vs O-zone starts, one point per player). This is descriptive only — it does not feed into, adjust, or replace DZI/NZI/OZI. Source: `Zones/output/zone_time_raw.csv`, pooled across all regular seasons (no per-season or playoff breakdown exists for this specific cut yet).
+Added 2026-07: a per-player faceoff-**start**-zone breakdown — the plain share of a player's faceoff-started 5v5 shifts that began in the defensive / neutral / offensive zone (`DZ Start%` / `NZ Start%` / `OZ Start%`). Same play-by-play data and same faceoff-started-shift basis as DZI/NZI/OZI, shown alongside them on the Player List table and in a companion scatter chart (D-zone starts vs O-zone starts, one point per player). This is descriptive only — it does not feed into, adjust, or replace DZI/NZI/OZI. Source: `Zones/output/zone_time_raw.csv`, pooled across all regular seasons (no per-season or playoff breakdown exists for this specific cut yet). Season totals count regular-season games only (since 2026-12; earlier versions also counted playoff games in 2022-23 through 2024-25).
 
 ---
 
@@ -738,7 +738,7 @@ On-ice attribution is a fresh pass (`NFI/scripts/build_pdo_sog.py`) that reuses 
 
 ### Known limitation
 
-`NFI/Geometry_post/Data/shift_data.csv` is missing shift-chart data for a small number of games at the end of both the 2024-25 (57 games) and 2025-26 (6 games) regular seasons — confirmed as a gap in NHL's own shift-chart API (not a scraping bug on our end; the same endpoint returns complete data for every other game). This silently drops the affected game(s) from any player who played in them, for PDO and for the pre-existing Corsi/Fenwick on-ice rates alike. Sanity-checked at the team level (every 5v5 goal must be shared by exactly 5 on-ice skaters per side) — beyond the known missing games, no further gaps were found.
+**Resolved 2026-12:** `NFI/Geometry_post/Data/shift_data.csv` used to be missing shift-chart data for the last 57 games of the 2024-25 regular season and the last 6 of 2025-26, because NHL's shift-chart API returned nothing for them at the time. The shifts have since been filled in, and the on-ice stats for both seasons (PDO, Corsi/Fenwick, xG, NFI, Quality Games, per-situation, Elite Context) were rebuilt on all 1,312 games. Pooled NFI/QG baselines, goalie GSAx/60 and the zone index were left as published.
 
 ### PDO vs Natural Stat Trick
 

@@ -13,6 +13,9 @@ verbatim copy of compute_zone_and_overlap.py's validated version — copied,
 not imported, so this script can key results by (player_id, season) without
 touching or depending on that script's own pooled-scenario execution.
 
+Season totals count REGULAR-SEASON games only; the per-game file also covers
+playoff games.
+
 Reads:  Zones/raw/pbp/{gid}.json, Zones/raw/shifts/{gid}.json, Data/game_ids.csv
 Writes: Zones/output/zone_start_per_season.csv
 """
@@ -184,7 +187,12 @@ def main():
             for pid in hset: game_players_side[pid] = "H"
             for pid in aset: game_players_side[pid] = "A"
         side_team = {"H": home_id, "A": away_id}
+        # Season totals are regular season only (game_id digits 5-6 == "02"),
+        # like xG% and every other season stat. Playoff games still get rows in
+        # the per-game file, which the game log reads.
+        is_regular = str(gid)[4:6] == "02"
         for pid, side in game_players_side.items():
+            if not is_regular: break
             key = (season, pid)
             c = zone[key]
             c["games_played"] += 1
@@ -218,7 +226,8 @@ def main():
             if total_5v5 <= 0: continue
 
             shift_prefix = {"OZ": "oz", "DZ": "dz", "NZ": "nz"}[fo_zone_player]
-            zone[(season, pid)][f"{shift_prefix}_fo_shifts"] += 1
+            if is_regular:
+                zone[(season, pid)][f"{shift_prefix}_fo_shifts"] += 1
             zone_pg[(season, pid, gid)][shift_prefix] += 1
 
         n_processed += 1
