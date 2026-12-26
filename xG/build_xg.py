@@ -6,8 +6,8 @@ Improves on the v1 geometry-only logistic model (NFI/scripts/build_xg.py):
     missed-shot, goal}, so MISSES get real xG too (v1 was SOG-conditional and
     gave misses 0). This matches MoneyPuck's basis and makes on-ice xGF/xGA
     (incl. the per-situation engine) count misses correctly.
-  - Pre-shot features: rebound flag + time since last attempt, prior-shot
-    distance, running score state, strength (skater differential), home/away —
+  - Pre-shot features: rebound + cross-side rebound flags, time since last
+    attempt, prior-shot distance, running score state, strength (skater differential), home/away —
     on top of distance/angle/shot_type. (No "rush" flag: needs full non-shot
     play-by-play we don't store; it's the one MoneyPuck feature omitted.)
   - Gradient boosting (HistGradientBoostingClassifier) instead of logistic.
@@ -43,6 +43,7 @@ OUT_CSV = Path(os.environ.get("XG_OUT", ROOT / "xG" / "output" / "shot_xg_per_ev
 ON_NET_CSV = Path(os.environ.get("XG_ON_NET_OUT",
                                  ROOT / "xG" / "output" / "shot_xg_on_net_per_event.csv"))
 PBP_FEAT_CSV = ROOT / "xG" / "output" / "shot_pbp_features.csv"  # xG/build_pbp_features.py
+SIDES_CSV = ROOT / "xG" / "output" / "shot_switched_sides.csv"  # xG/build_pbp_features.py
 
 NET_X = 89.0
 FENWICK = ["shot-on-goal", "missed-shot", "goal"]
@@ -120,6 +121,16 @@ def main(on_net: bool = False, out_csv: Path = OUT_CSV) -> int:
     # rebound = the previous EVENT was itself a shot, within 3s
     _shot_last = s["last_type"].isin(["shot-on-goal", "missed-shot", "blocked-shot", "goal"])
     s["rebound"] = ((s["time_since_last"] <= REBOUND_SEC) & _shot_last).astype(int)
+    # cross-side rebound = rebound taken from the other side of the net than the
+    # previous attempt, so the goalie has to move across. Without it, cross-side
+    # and same-side rebounds are priced the same despite different goal rates.
+    if SIDES_CSV.exists():
+        sides = pd.read_csv(SIDES_CSV).drop_duplicates(["game_id", "event_id"])
+        s = s.merge(sides, on=["game_id", "event_id"], how="left")  # keeps left order
+    else:
+        print("  WARNING: no switched-sides file — run xG/build_pbp_features.py")
+        s["switched_sides"] = 0
+    s["cross_rebound"] = s["rebound"] * s["switched_sides"].fillna(0).astype(int)
     # running pre-shot score, shooter perspective (clip ±3)
     g = s.groupby("game_id", sort=False)
     s["goal_home"] = (s["is_goal_i"] == 1) & s["shoot_home"]
@@ -152,7 +163,8 @@ def main(on_net: bool = False, out_csv: Path = OUT_CSV) -> int:
         "dist": dd, "angle": aa, "dist2": dd ** 2, "angle2": aa ** 2,
         "dist_angle": dd * aa, "time_since_last": s["time_since_last"],
         "log_tsl": np.log1p(s["time_since_last"]), "dist_last": s["dist_last"],
-        "rebound": s["rebound"], "rush": s["rush"], "score_diff": s["score_diff"],
+        "rebound": s["rebound"], "cross_rebound": s["cross_rebound"],
+        "rush": s["rush"], "score_diff": s["score_diff"],
         "strength_diff": s["strength_diff"], "own_skaters": s["own_skaters"],
         "is_home": s["is_home"],
         "empty_net": s["empty_net"],

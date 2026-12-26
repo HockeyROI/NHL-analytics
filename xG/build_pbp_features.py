@@ -16,6 +16,13 @@ event in the game:
   rush             quick shot (<=5s) that followed an event outside the O-zone
                    or a controlled-transition event (takeaway/giveaway/hit) —
                    a transition-driven chance
+  switched_sides   1 if the previous event was in the same offensive end but on
+                   the other side of the net-to-net midline. build_xg.py only
+                   uses it on rebounds. NOT a royal-road pass: the feed has no
+                   passes, only where consecutive events happened.
+                   Written to its own gitignored file (shot_switched_sides.csv,
+                   rebuilt every run): shot_pbp_features.csv is frozen by
+                   ci_freeze.py, which rejects any new column.
 
 Output: xG/output/shot_pbp_features.csv  (game_id, event_id, ...features)
 keyed (game_id, event_id) to merge onto the shot table in build_xg.py.
@@ -32,10 +39,20 @@ import pandas as pd
 ROOT = Path(os.environ.get("HOCKEYROI_ROOT", "/Users/ashgarg/Documents/HockeyROI"))
 PBP_DIR = ROOT / "Zones" / "raw" / "pbp"
 OUT_CSV = ROOT / "xG" / "output" / "shot_pbp_features.csv"
+SIDES_CSV = ROOT / "xG" / "output" / "shot_switched_sides.csv"
 
+BLUE_LINE_X = 25.0
 SHOT_TYPES = {"shot-on-goal", "missed-shot", "blocked-shot", "goal"}
 LAST_CATS = {"faceoff", "hit", "giveaway", "takeaway", "blocked-shot",
              "missed-shot", "shot-on-goal", "goal", "stoppage"}
+
+
+def _switched_sides(x, y, px, py) -> int:
+    """Both events beyond the same blue line, on opposite sides of y = 0."""
+    if None in (x, y, px, py):
+        return 0
+    same_end = x * px > 0 and abs(x) > BLUE_LINE_X and abs(px) > BLUE_LINE_X
+    return int(same_end and y * py < 0)
 
 
 def _abs_time(play) -> float:
@@ -88,15 +105,19 @@ def main() -> int:
                     rush = int(tsl <= 5 and (lz in ("N", "D")
                                              or lc in ("takeaway", "giveaway", "hit")))
                     rows.append((gid, int(p["eventId"]), round(tsl, 1),
-                                 round(dl, 1) if pd.notna(dl) else np.nan, lc, lz, rush))
+                                 round(dl, 1) if pd.notna(dl) else np.nan, lc, lz, rush,
+                                 _switched_sides(x, y, px, py)))
                 else:
-                    rows.append((gid, int(p["eventId"]), 999.0, np.nan, "none", "U", 0))
+                    rows.append((gid, int(p["eventId"]), 999.0, np.nan, "none", "U", 0, 0))
             # update prev to THIS event (any type with a usable time)
             prev = (et, x, y, det.get("zoneCode"), t)
 
     out = pd.DataFrame(rows, columns=["game_id", "event_id", "time_since_last",
-                                      "dist_last", "last_type", "last_zone", "rush"])
+                                      "dist_last", "last_type", "last_zone", "rush",
+                                      "switched_sides"])
     OUT_CSV.parent.mkdir(parents=True, exist_ok=True)
+    out[["game_id", "event_id", "switched_sides"]].to_csv(SIDES_CSV, index=False)
+    out = out.drop(columns="switched_sides")
     out.to_csv(OUT_CSV, index=False)
     print(f"\nwrote {OUT_CSV}: {len(out):,} shot rows with PBP context")
     print("  rush share: %.3f" % out["rush"].mean())

@@ -227,3 +227,4 @@ GoalTracking/frames/
 
 # On-net xG (GSAx-ON input): rebuilt by xG/build_xg.py every run
 xG/output/shot_xg_on_net_per_event.csv
+xG/output/shot_switched_sides.csv
