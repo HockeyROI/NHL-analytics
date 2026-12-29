@@ -75,7 +75,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8476341.0,20242025,regular,Anton Forsberg,OTT,76,23,24,17,11,13,7,26,5
 8476341.0,20252026,playoff,Anton Forsberg,LAK,11,4,3,5,2,3,0,4,1
 8476341.0,20252026,regular,Anton Forsberg,LAK,87,19,25,12,23,9,11,47,6
-8476341.0,20262027,regular,Anton Forsberg,LAK,37,9,12,7,9,4,3,18,4
+8476341.0,20262027,regular,Anton Forsberg,LAK,39,10,13,7,9,4,3,18,5
 8476412.0,20232024,regular,Jordan Binnington,STL,153,48,41,27,28,20,23,56,10
 8476412.0,20242025,playoff,Jordan Binnington,STL,19,8,3,4,3,3,5,5,0
 8476412.0,20242025,regular,Jordan Binnington,STL,144,45,45,20,32,17,22,67,9
@@ -93,7 +93,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8476883.0,20242025,regular,Andrei Vasilevskiy,TBL,136,36,56,28,24,11,17,60,5
 8476883.0,20252026,playoff,Andrei Vasilevskiy,TBL,15,5,3,3,2,1,2,7,1
 8476883.0,20252026,regular,Andrei Vasilevskiy,TBL,132,37,45,24,32,18,17,58,8
-8476883.0,20262027,regular,Andrei Vasilevskiy,TBL,65,21,21,17,17,8,10,28,3
+8476883.0,20262027,regular,Andrei Vasilevskiy,TBL,69,21,22,19,19,8,11,29,3
 8476899.0,20242025,playoff,Matt Murray,TOR,1,0,0,0,0,0,0,1,0
 8476899.0,20242025,regular,Matt Murray,TOR,7,0,1,1,2,0,1,2,1
 8476899.0,20252026,regular,Matt Murray,SEA,8,2,2,1,3,0,2,5,0
@@ -136,7 +136,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8477465.0,20242025,regular,Tristan Jarry,PIT,104,31,38,20,22,12,12,36,7
 8477465.0,20252026,playoff,Tristan Jarry,EDM,4,1,0,0,0,0,0,1,1
 8477465.0,20252026,regular,Tristan Jarry,EDM,98,34,34,23,22,13,12,47,3
-8477465.0,20262027,regular,Tristan Jarry,EDM,35,10,12,10,8,4,4,11,1
+8477465.0,20262027,regular,Tristan Jarry,EDM,38,12,12,10,8,4,4,13,1
 8477480.0,20232024,regular,Eric Comrie,BUF,32,7,8,12,6,5,2,14,3
 8477480.0,20242025,playoff,Eric Comrie,WPG,1,0,0,0,0,0,0,1,1
 8477480.0,20242025,regular,Eric Comrie,WPG,46,12,12,8,8,3,6,19,6
@@ -253,13 +253,13 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8479394.0,20232024,regular,Carter Hart,PHI,68,21,24,17,19,11,6,33,4
 8479394.0,20252026,playoff,Carter Hart,VGK,59,22,17,17,17,9,5,26,3
 8479394.0,20252026,regular,Carter Hart,VGK,45,12,15,10,9,6,5,22,2
-8479394.0,20262027,regular,Carter Hart,VGK,57,17,17,11,7,7,8,20,2
+8479394.0,20262027,regular,Carter Hart,VGK,61,18,18,11,9,7,9,21,2
 8479406.0,20232024,regular,Filip Gustavsson,MIN,127,41,35,23,28,12,20,49,6
 8479406.0,20242025,playoff,Filip Gustavsson,MIN,16,5,6,3,2,1,1,6,1
 8479406.0,20242025,regular,Filip Gustavsson,MIN,146,53,47,25,27,22,22,57,6
 8479406.0,20252026,playoff,Filip Gustavsson,MIN,4,1,2,1,1,0,0,2,0
 8479406.0,20252026,regular,Filip Gustavsson,MIN,132,40,43,19,36,21,21,55,13
-8479406.0,20262027,regular,Filip Gustavsson,MIN,17,3,7,1,4,2,2,8,2
+8479406.0,20262027,regular,Filip Gustavsson,MIN,20,3,7,2,5,2,4,8,2
 8479496.0,20232024,playoff,David Rittich,LAK,5,3,1,1,1,0,0,4,0
 8479496.0,20232024,regular,David Rittich,LAK,48,16,13,11,6,9,6,18,2
 8479496.0,20242025,regular,David Rittich,LAK,86,28,22,16,12,13,11,31,7
@@ -270,7 +270,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8479973.0,20242025,regular,Stuart Skinner,EDM,137,38,50,31,29,23,16,54,4
 8479973.0,20252026,playoff,Stuart Skinner,PIT,9,5,0,1,2,0,0,5,0
 8479973.0,20252026,regular,Stuart Skinner,PIT,141,47,48,27,32,25,12,57,4
-8479973.0,20262027,regular,Stuart Skinner,WPG,77,22,21,12,17,10,11,32,2
+8479973.0,20262027,regular,Stuart Skinner,WPG,82,23,22,15,19,10,12,36,2
 8479979.0,20232024,playoff,Jake Oettinger,DAL,44,14,14,9,11,9,7,15,2
 8479979.0,20232024,regular,Jake Oettinger,DAL,139,34,37,27,29,18,13,53,6
 8479979.0,20242025,playoff,Jake Oettinger,DAL,48,8,16,1,6,4,10,24,7
@@ -306,7 +306,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8480313.0,20242025,playoff,Logan Thompson,WSH,23,7,4,3,4,1,3,13,3
 8480313.0,20242025,regular,Logan Thompson,WSH,103,29,41,14,26,12,19,47,5
 8480313.0,20252026,regular,Logan Thompson,WSH,138,44,39,23,37,17,22,61,4
-8480313.0,20262027,regular,Logan Thompson,WSH,74,27,21,6,17,8,11,27,2
+8480313.0,20262027,regular,Logan Thompson,WSH,76,28,22,7,17,8,11,28,2
 8480382.0,20232024,playoff,Alexandar Georgiev,COL,32,13,7,7,7,4,4,14,0
 8480382.0,20232024,regular,Alexandar Georgiev,COL,182,46,40,32,39,30,33,76,9
 8480382.0,20242025,regular,Alexandar Georgiev,SJS,165,53,41,43,42,23,14,61,10
@@ -320,7 +320,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8480947.0,20232024,regular,Kevin Lankinen,NSH,56,21,10,10,13,8,11,20,4
 8480947.0,20242025,regular,Kevin Lankinen,VAN,132,39,44,24,28,21,17,60,9
 8480947.0,20252026,regular,Kevin Lankinen,VAN,160,50,39,40,39,24,22,62,9
-8480947.0,20262027,regular,Kevin Lankinen,VAN,58,18,14,14,11,9,4,21,5
+8480947.0,20262027,regular,Kevin Lankinen,VAN,61,19,15,15,12,9,4,23,5
 8480981.0,20232024,regular,Joel Hofer,STL,72,17,25,14,15,12,6,31,3
 8480981.0,20242025,regular,Joel Hofer,STL,74,26,21,13,15,7,8,26,8
 8480981.0,20252026,regular,Joel Hofer,STL,114,33,31,26,28,18,17,39,5
@@ -329,12 +329,12 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8481020.0,20232024,regular,Justus Annunen,COL,30,8,12,4,3,3,4,15,4
 8481020.0,20242025,regular,Justus Annunen,NSH,95,33,26,16,18,8,13,49,3
 8481020.0,20252026,regular,Justus Annunen,NSH,67,26,29,3,19,8,11,25,1
-8481020.0,20262027,regular,Justus Annunen,NSH,32,10,12,6,9,2,6,14,2
+8481020.0,20262027,regular,Justus Annunen,NSH,35,10,12,6,9,2,6,16,3
 8481031.0,20232024,regular,Ivan Prosvetov,COL,26,7,10,3,5,4,2,7,0
 8481033.0,20232024,regular,Akira Schmid,NJD,47,12,13,18,14,6,4,27,2
 8481033.0,20242025,regular,Akira Schmid,VGK,5,4,0,2,1,3,0,2,0
 8481033.0,20252026,regular,Akira Schmid,VGK,84,30,31,12,17,13,8,33,3
-8481033.0,20262027,regular,Akira Schmid,FLA,40,10,17,4,6,2,3,16,4
+8481033.0,20262027,regular,Akira Schmid,FLA,42,10,18,5,6,2,4,17,5
 8481035.0,20232024,regular,Samuel Ersson,PHI,130,38,40,25,32,18,12,64,5
 8481035.0,20242025,regular,Samuel Ersson,PHI,136,43,48,25,36,12,17,54,5
 8481035.0,20252026,regular,Samuel Ersson,PHI,96,36,34,16,20,10,11,47,5
@@ -349,13 +349,13 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8481544.0,20252026,regular,Mads Sogaard,OTT,6,3,0,2,2,0,0,6,1
 8481544.0,20262027,regular,Mads Sogaard,TBL,3,1,0,1,0,0,0,1,0
 8481551.0,20252026,regular,Colten Ellis,BUF,44,13,17,9,8,9,3,20,4
-8481551.0,20262027,regular,Colten Ellis,BUF,42,9,18,12,10,7,0,15,1
+8481551.0,20262027,regular,Colten Ellis,BUF,46,9,22,12,10,7,0,15,1
 8481611.0,20232024,playoff,Pyotr Kochetkov,CAR,3,1,2,1,0,0,1,0,0
 8481611.0,20232024,regular,Pyotr Kochetkov,CAR,90,19,29,21,14,13,15,38,8
 8481611.0,20242025,playoff,Pyotr Kochetkov,CAR,12,3,4,0,1,0,3,6,0
 8481611.0,20242025,regular,Pyotr Kochetkov,CAR,120,37,45,21,26,14,9,53,12
 8481611.0,20252026,regular,Pyotr Kochetkov,CAR,19,3,8,4,6,4,2,10,0
-8481611.0,20262027,regular,Pyotr Kochetkov,CAR,40,7,10,8,15,3,7,17,1
+8481611.0,20262027,regular,Pyotr Kochetkov,CAR,42,7,10,8,15,3,8,18,1
 8481668.0,20232024,playoff,Arturs Silovs,VAN,29,10,10,5,7,1,3,18,4
 8481668.0,20232024,regular,Arturs Silovs,VAN,10,6,1,3,3,2,0,6,0
 8481668.0,20242025,regular,Arturs Silovs,VAN,33,9,16,6,9,4,3,11,1
@@ -437,7 +437,7 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8483703.0,20262027,regular,Sergei Murashov,PIT,50,11,21,16,13,5,4,22,3
 8483710.0,20242025,regular,Dennis Hildeby,TOR,20,6,7,2,6,3,1,9,2
 8483710.0,20252026,regular,Dennis Hildeby,TOR,47,12,14,8,12,6,8,20,2
-8483710.0,20262027,regular,Dennis Hildeby,TBL,32,7,15,4,10,3,5,11,1
+8483710.0,20262027,regular,Dennis Hildeby,TBL,33,8,15,4,10,3,5,12,1
 8483746.0,20252026,regular,Vyacheslav Buteyets,ANA,3,1,3,1,2,0,0,2,0
 8484170.0,20252026,playoff,Jacob Fowler,MTL,1,1,0,1,0,0,0,1,0
 8484170.0,20252026,regular,Jacob Fowler,MTL,41,11,17,9,7,6,4,15,4
@@ -452,5 +452,5 @@ goalie_id,season,game_type,name,team,goals_against,screened_ga,rush_ga,one_timer
 8484900.0,20262027,regular,Cooper Black,FLA,3,0,3,0,1,0,0,1,0
 8484910.0,20252026,regular,Victor Ostman,SEA,2,0,0,2,1,0,0,1,1
 8484996.0,20262027,regular,Ilya Nabokov,COL,14,3,4,4,2,0,1,1,0
-8485545.0,20262027,regular,Michal Postava,DET,11,3,4,1,2,2,2,5,0
+8485545.0,20262027,regular,Michal Postava,DET,13,4,5,1,2,2,3,5,0
 8486136.0,20262027,regular,Joshua Kotai,NYI,1,0,0,0,0,0,0,1,1
