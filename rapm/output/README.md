@@ -1,26 +1,31 @@
 # RAPM dashboard exports
 
-Published RAPM data for the Streamlit dashboard. Built by `rapm/build_rapm_exports.py`,
-which reads the final RAPM study outputs **read-only** and changes nothing under
-`Zones/2026-09/`.
+Published RAPM data for the Streamlit dashboard. Built by `rapm/refresh_rapm.py` (see
+`rapm/REFRESH.md`), which refits with the study code in `Zones/2026-09/` and changes
+nothing there.
 
-## File
+## Files
 
-`player_rapm_5v5.csv` — one row per qualified skater (**≥ 500 pooled 5v5 minutes**;
-812 skaters: 517 F, 295 D).
+- `player_rapm_5v5.csv` — one row per skater in the fit (everyone, no minutes floor).
+- `player_xg_ctx_by_season.csv` — one row per skater and season, 2022-23 on: Quality Game
+  counts (`ctx_QG*`) and for/against xG by matchup (`elite_`, `mid_`, `easy_`, `all_`; `f`/`a`
+  raw, `af`/`aa` adjusted) on RAPM-adjusted xG.
 
 ## Seasons
 
-Three regular seasons pooled: **2023-24, 2024-25, 2025-26** (labelled
-"2023-24 to 2025-26"). 5v5 only.
+Three regular seasons pooled: **2024-25, 2025-26 and the live 2026-27**. 5v5 only.
 
-## Three families (each with net, Attack, Suppress)
+## Four families (each with net, Attack, Suppress)
 
 | Column prefix | Metric | Source fit |
 |---|---|---|
 | `nfi_rapm` | **NFI RAPM** — on-ice effect on NFI-zone (CNFI ∪ MNFI) Fenwick rate | `Zones/2026-09/rapm/doorstep` |
 | `iti` | **ITI** (Ice Tilt Impact) — on-ice effect on 5v5 offensive-zone time | `Zones/2026-09/iti/player_iti.csv` |
 | `cg_rapm` | **cG RAPM** — on-ice effect on Chaos Created Goals rate | `Zones/2026-09/rapm/cg` |
+| `xg_rapm` | **xG RAPM** — on-ice effect on own-model xG per 60 | `refresh_rapm.py`, target `xg` |
+
+`xg_rapm_pct` puts xG RAPM on the xG% scale, 100 × (L + A) / (2L + A − S) with L =
+`xg_league_rate`; 50 = average, and its `_clears_zero` means the interval excludes 50.
 
 For each family there are three measures:
 - `<prefix>` = **net**, `<prefix>_a` = **Attack (A)**, `<prefix>_s` = **Suppress (S)**.
@@ -47,10 +52,18 @@ For each family there are three measures:
 ## Collinearity flag
 
 `collinearity_flag` is true when ≥ 65% of a skater's pooled 5v5 TOI is with one
-same-team skater (`top_linemate`, `share_with_top_linemate`). 61 skaters flagged
-(42 F, 19 D). A flagged estimate is **less certain**, not lower — ridge splits the
+same-team skater (`top_linemate`, `share_with_top_linemate`), among skaters with 500+ minutes. A flagged estimate is **less certain**, not lower — ridge splits the
 shared credit between the pair, so one of a pair can sit near zero even when the pair
-drives play. Canonical source: `Zones/2026-09/iti/collinearity_flags.csv`.
+drives play.
+
+## RAPM-adjusted xG (per game / per matchup)
+
+A single player cannot be fitted for one game or one matchup tier, so these are adjusted
+rates, not RAPM fits. On-ice xG is divided by what the xG RAPM model expects from the other
+nine skaters, the score, home ice and zone start, then scaled to the league rate; the same for
+xG against. Quality Games use the raw metric's floor (8 minutes, 5 attempts) and a
+position-median bar; matchup tiers are the Elite Context ones. 2024-25 on uses the published
+window's fit, 2022-23 and 2023-24 a fit on 2022-23 to 2024-25. Not shrunk.
 
 ## Not published
 

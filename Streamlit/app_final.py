@@ -54,28 +54,65 @@ def load_nfi_player() -> pd.DataFrame:
     return df
 
 
-# RAPM (3-season pooled, 2023-24 to 2025-26) — three published families, each
+# RAPM (3-season pooled, 2024-25 to 2026-27) — four published families, each
 # net / Attack (A) / Suppress (S). Keyed by player_id. See rapm/output/README.md.
 # (display net, display A, display S, raw-prefix)
 RAPM_FAMILIES = [
     ("NFI RAPM", "NFI RAPM-A", "NFI RAPM-S", "nfi_rapm"),
     ("ITI", "ITI-A", "ITI-S", "iti"),
     ("cG RAPM", "cG RAPM-A", "cG RAPM-S", "cg_rapm"),
+    # xG RAPM%: the net column is an xG share (50 = average), A / S are per-60.
+    ("xG RAPM%", "xG RAPM-A", "xG RAPM-S", "xg_rapm"),
 ]
-RAPM_SEASONS_LABEL = "3-season pooled (2023-24 to 2025-26)"
+RAPM_WINDOW = "2024-25 to 2026-27"
+# Context-adjusted xG (the per-game / per-matchup partner of xG RAPM%): the raw
+# on-ice xG corrected for teammates, opponents, score, home ice and zone start.
+XG_CTX_QG = {"xG RAPM-QG%": "ctx_QG", "xG RAPM-QG-F%": "ctx_QG_F", "xG RAPM-QG-A%": "ctx_QG_A"}
+XG_CTX_TIER = {"Elite RAPM xGF%": "elite", "Mid RAPM xGF%": "mid", "Easy RAPM xGF%": "easy"}
+XG_CTX_COLS = [*XG_CTX_QG, *XG_CTX_TIER]
 
 
 @st.cache_data(show_spinner=False, ttl=3600)
 def load_rapm_5v5() -> pd.DataFrame:
-    """Published RAPM export (rapm/output/player_rapm_5v5.csv): NFI RAPM, ITI and
-    cG RAPM, each net/A/S with bootstrap 95% intervals + clears-zero, plus the
+    """Published RAPM export (rapm/output/player_rapm_5v5.csv): NFI RAPM, ITI, cG RAPM
+    and xG RAPM, each net/A/S with bootstrap 95% intervals + clears-zero, plus the
     collinearity flag. 3-season pooled 5v5; one row per qualified skater
     (every skater in the fit — low-minute players are shrunk toward 0 with wide
     intervals), keyed by player_id. Positive = better."""
     fp = REPO_ROOT / "rapm" / "output" / "player_rapm_5v5.csv"
     if not fp.exists():
         return pd.DataFrame()
-    return pd.read_csv(fp)
+    df = pd.read_csv(fp)
+    # xG RAPM is shown as a share, so its "net" columns become the xg_rapm_pct ones.
+    _suf = ("", "_lo", "_hi", "_clears_zero")
+    df = df.drop(columns=[f"xg_rapm{x}" for x in _suf], errors="ignore")
+    return df.rename(columns={f"xg_rapm_pct{x}": f"xg_rapm{x}" for x in _suf})
+
+
+@st.cache_data(show_spinner=False, ttl=3600)
+def load_xg_ctx() -> pd.DataFrame:
+    """Context-adjusted xG per (player, season): Quality Game counts and for/against
+    xG by matchup difficulty (rapm/refresh_rapm.py). Regular season, 5v5."""
+    fp = REPO_ROOT / "rapm" / "output" / "player_xg_ctx_by_season.csv"
+    return pd.read_csv(fp, dtype={"season": str}) if fp.exists() else pd.DataFrame()
+
+
+def _xg_ctx_rates(scope_key: str) -> pd.DataFrame:
+    """XG_CTX_COLS for a scope, ratio-of-sums across its seasons. Quality Games are
+    0-1 like the raw xG-QG%; the matchup shares are 0-100 like the raw xGF%."""
+    df = load_xg_ctx()
+    if df.empty:
+        return pd.DataFrame()
+    ssn = (POOLED_SEASONS if scope_key == "pooled" else POOLED_2YR_SEASONS
+           if scope_key == "pooled_2yr" else [str(scope_key)])
+    g = df[df["season"].isin(ssn)].groupby("player_id").sum(numeric_only=True)
+    out = pd.DataFrame(index=g.index)
+    for d, c in XG_CTX_QG.items():
+        out[d] = (g[f"{c}_count"] / g[f"{c}_qual_GP"]).where(g[f"{c}_qual_GP"] > 0)
+    for d, t in XG_CTX_TIER.items():
+        _tot = g[f"{t}_af"] + g[f"{t}_aa"]
+        out[d] = (100.0 * g[f"{t}_af"] / _tot).where(_tot > 0)
+    return out.reset_index()
 
 
 # ---------------------------------------------------------------------------
@@ -526,7 +563,7 @@ def _sort_hint() -> None:
 # across the Players, Goalies, Teams and Referees tables. PDO is deliberately
 # just "Luck" — the whole point of the metric is that it's a luck proxy.
 _ABBR_FULL = {
-    # RAPM (3-season pooled 2023-24 to 2025-26, 5v5). Positive = better. ● in the
+    # RAPM (3-season pooled 2024-25 to 2026-27, 5v5). Positive = better. ● in the
     # CI = 95% interval clears zero; ⚠ = collinearity-flagged (shares ≥65% of 5v5
     # ice with one teammate — estimate less certain, not lower).
     "NFI RAPM": "NFI RAPM — on-ice effect on the NFI-zone (net-front) shot rate, teammates/"
@@ -551,6 +588,23 @@ _ABBR_FULL = {
     "cG RAPM CI": "95% bootstrap interval for cG RAPM (net). ● = clears zero; ⚠ = collinearity-flagged.",
     "cG RAPM-A CI": "95% bootstrap interval for cG RAPM Attack. ● = clears zero.",
     "cG RAPM-S CI": "95% bootstrap interval for cG RAPM Suppress. ● = clears zero.",
+    "xG RAPM%": "xG RAPM% — the 5v5 xG share an otherwise average team would have with this "
+                "player on the ice, teammates/opponents/deployment held constant. 50 = average. "
+                "Three seasons pooled (2024-25 to 2026-27), same number in every season view.",
+    "xG RAPM-A": "xG RAPM Attack — effect on your team's xG per 60 (+ = better).",
+    "xG RAPM-S": "xG RAPM Suppress — effect on the opponent's xG per 60 (sign-flipped so + = better).",
+    "xG RAPM% CI": "95% bootstrap interval for xG RAPM%. ● = clears 50; ⚠ = collinearity-flagged.",
+    "xG RAPM-A CI": "95% bootstrap interval for xG RAPM Attack. ● = clears zero.",
+    "xG RAPM-S CI": "95% bootstrap interval for xG RAPM Suppress. ● = clears zero.",
+    "xG RAPM-QG%": "Quality Games % on RAPM-adjusted xG — each game's xG share corrected for "
+                   "teammates, opponents, score, home ice and zone starts, then the same rule as "
+                   "xG-QG%. An adjusted rate for the selected season(s), not a separate RAPM fit.",
+    "xG RAPM-QG-F%": "Quality Games (For) % on RAPM-adjusted xG.",
+    "xG RAPM-QG-A%": "Quality Games (Against) % on RAPM-adjusted xG.",
+    "Elite RAPM xGF%": "Elite xGF% with the xG corrected for who else was on the ice, score, home "
+                       "ice and zone starts. 50 = average.",
+    "Mid RAPM xGF%": "Mid xGF% on RAPM-adjusted xG. 50 = average.",
+    "Easy RAPM xGF%": "Easy xGF% on RAPM-adjusted xG. 50 = average.",
     "PrimP": "Primary Points — goals + primary (first) assists, all situations.",
     # Player Ratings (EV 5v5)
     "Elite Rating": "Player Rating — EV 5v5 quality, 0–100 index (~50 = position-group "
@@ -771,6 +825,9 @@ def _show_df(obj, **kwargs) -> None:
                     "Elite Exposure%": 135, "Elite Exposure F%": 145,
                     "Elite Exposure D%": 145, "Elite Support%": 130,
                     "Elite xGF%": 110, "Mid xGF%": 100, "Easy xGF%": 105,
+                    "Elite RAPM xGF%": 145, "Mid RAPM xGF%": 140, "Easy RAPM xGF%": 145,
+                    "xG RAPM-QG%": 125, "xG RAPM-QG-F%": 135, "xG RAPM-QG-A%": 135,
+                    "xG RAPM%": 105,
                     "Elite ixG": 100, "Mid ixG": 95, "Easy ixG": 100,
                     "PP Rating": 105, "PP Tier": 95, "PK Rating": 100, "PK Flag": 160}
         for _c in cols[1:]:
@@ -1122,7 +1179,7 @@ def render_methodology() -> None:
             "(zone starts, score, home ice) — a regularised adjusted plus-minus on zone time. "
             "<b>ITI-A</b> is his effect on his team's O-zone seconds per 60; <b>ITI-S</b> is his "
             "effect on the opponent's, sign-flipped so <b>positive is better</b>; <b>ITI (net) = "
-            "A + S</b>. It is 3-season pooled (2023-24 to 2025-26) with a bootstrap 95% interval. "
+            "A + S</b>. It is 3-season pooled (2024-25 to 2026-27) with a bootstrap 95% interval. "
             "ITI <b>replaces the old OZI / DZI / NZI / TZI 0–100 zone indices for player rankings</b>: "
             "those were driven as much by the faceoff time window as by player quality (it ranked "
             "established drivers like Crosby and MacKinnon poorly), and it validates against NHL "
@@ -1139,12 +1196,21 @@ def render_methodology() -> None:
             "<b>RAPM</b> (regularised adjusted plus-minus) estimates a player's own on-ice effect "
             "on a rate while holding his linemates, opponents and deployment constant — it answers "
             "“what happens to this rate with him on the ice, beyond who he's with and against?” "
-            "Three 5v5 families sit beside their raw counterparts, each as net / Attack (A) / "
+            "Four 5v5 families sit beside their raw counterparts, each as net / Attack (A) / "
             "Suppress (S), with <b>positive = better</b> on every column: <b>NFI RAPM</b> (effect on "
             "the net-front shot rate, beside RelNFI), <b>ITI</b> (effect on O-zone time, in place of "
-            "TZI) and <b>cG RAPM</b> (effect on the Chaos-Created-Goals rate, beside CCG). All three "
-            "are <b>3-season pooled (2023-24 to 2025-26)</b>, 5v5, for skaters with at least <b>500 "
-            "pooled 5v5 minutes</b>. Each value carries a <b>95% bootstrap interval</b> (200 game "
+            "TZI), <b>cG RAPM</b> (effect on the Chaos-Created-Goals rate, beside CCG) and <b>xG "
+            "RAPM</b> (effect on expected goals, beside xG%). All four are <b>3-season pooled "
+            "(2024-25 to 2026-27, refreshed about monthly)</b>, 5v5, and every skater is included: "
+            "low-minute players are pulled toward average and carry wide intervals. "
+            "<b>xG RAPM%</b> puts the xG effect on the xG% scale: the share an otherwise average "
+            "team would have with him on the ice, so <b>50 = average</b>, and it sits much closer to "
+            "50 than raw xG%. Because one player cannot be fitted for a single game or matchup, "
+            "<b>xG RAPM-QG%</b> and the <b>Elite / Mid / Easy RAPM xGF%</b> columns are "
+            "<b>adjusted rates</b>: his on-ice xG divided by what the model expects from everyone "
+            "else on the ice, the score, home ice and zone starts, then run through the same "
+            "Quality Games and matchup rules as the raw versions. They follow the season filter "
+            "and, unlike RAPM itself, are not pulled toward average. Each value carries a <b>95% bootstrap interval</b> (200 game "
             "resamples); a <b>●</b> marks an interval that <b>clears zero</b> (the effect is "
             "distinguishable from average). A <b>⚠ collinearity flag</b> marks a player who "
             "spends <b>≥ 65% of his 5v5 ice with one teammate</b> (shown with that teammate and "
@@ -2991,7 +3057,7 @@ _PLAYER_DISP_REN = {
 _PLAYER_RANK_COLS = ["NFI%", "RelNFI%", "RelNFI-A%", "RelNFI-S%", "NFI-A/60",
                      "NFI-S/60", "OZI", "DZI", "NZI", "TZI", "Elite Rating", "PP Rating",
                      "Elite Exposure F%", "Elite Exposure D%", "Elite Exposure%",
-                     "Elite Support%", "Elite xGF%", "Mid xGF%", "Easy xGF%",
+                     "Elite Support%", "Elite xGF%", "Mid xGF%", "Easy xGF%", *XG_CTX_COLS,
                      "Elite ixG", "Mid ixG", "Easy ixG",
                      "DZ Start%", "NZ FO%", "OZ Start%",
                      "RelNFI-QG%", "NFI-QG%", "RelxG%", "RelxG-QG%", "xG-QG%",
@@ -3031,9 +3097,9 @@ def _add_rapm_display(df: pd.DataFrame) -> pd.DataFrame:
     for _net, _a, _s, _raw in RAPM_FAMILIES:
         if _raw not in df.columns:
             continue
-        _fmt = ".1f" if _raw == "iti" else ".2f"
         for _disp, _rc, _markflag in ((_net, _raw, True), (_a, f"{_raw}_a", False),
                                       (_s, f"{_raw}_s", False)):
+            _fmt = ".1f" if _raw == "iti" or _rc == "xg_rapm" else ".2f"
             df[_disp] = pd.to_numeric(df[_rc], errors="coerce").round(2)
             _lo, _hi = df[f"{_rc}_lo"].to_numpy(), df[f"{_rc}_hi"].to_numpy()
             _cz = df[f"{_rc}_clears_zero"].to_numpy()
@@ -3630,6 +3696,7 @@ _P2YR_MAP = {"NFI%": "NFI_pct", "RelNFI%": "RelNFI_pct", "RelNFI-A%": "RelNFI_F_
              # Relative QG For/Against splits (2yr frame carries display names).
              "RelxG-QG-F%": "RelxG-QG-F%", "RelxG-QG-A%": "RelxG-QG-A%",
              "RelNFI-QG-A%": "RelNFI-QG-A%", "RelNFI-QG-S%": "RelNFI-QG-S%",
+             **{c: c for c in XG_CTX_COLS},
              "PDO": "PDO", "PDOxG": "PDOxG",
              "DZ Start%": "DZ Start%", "NZ FO%": "NZ FO%", "OZ Start%": "OZ Start%",
              # EDGE — the 2yr frame carries these under their RAW column names
@@ -3666,13 +3733,14 @@ def _drill_order() -> list[str]:
     # each Quality-Games metric sits next to its relative (on/off) counterpart.
     qg_cols = ["NFI-QG%", "RelNFI-QG%", "NFI-QG-A%", "RelNFI-QG-A%",
                "NFI-QG-S%", "RelNFI-QG-S%",
-               "xG-QG%", "RelxG-QG%", "xG-QG-F%", "RelxG-QG-F%",
-               "xG-QG-A%", "RelxG-QG-A%"]
-    xg_cols = ["xGF/60", "xGA/60", "xG%", "RelxG%", "RelxG-F%", "RelxG-A%", "PDO", "PDOxG"]
+               "xG-QG%", "xG RAPM-QG%", "RelxG-QG%", "xG-QG-F%", "xG RAPM-QG-F%", "RelxG-QG-F%",
+               "xG-QG-A%", "xG RAPM-QG-A%", "RelxG-QG-A%"]
+    xg_cols = ["xGF/60", "xGA/60", "xG%"] + _RAPM_COLS_OF["xg_rapm"] + ["RelxG%", "RelxG-F%", "RelxG-A%", "PDO", "PDOxG"]
     adv_cols = ["CCG", "CCG/60", "Rel-CCG", "Rel-CCG/60"] + _RAPM_COLS_OF["cg_rapm"]
     rating_cols = ["Elite Rating", "Elite Rating Tier"]   # Player Ratings, lead
     ctx_cols = ["Elite Exposure%", "Elite Exposure F%", "Elite Exposure D%", "Elite Support%",
-                "Elite xGF%", "Mid xGF%", "Easy xGF%", "Elite ixG", "Mid ixG", "Easy ixG"]
+                "Elite xGF%", "Mid xGF%", "Easy xGF%", *XG_CTX_TIER,
+                "Elite ixG", "Mid ixG", "Easy ixG"]
     pppk_cols = ["PP Rating", "PP Tier", "PK Rating", "PK Flag"]   # end of section
     sit_cols = list(_SIT_PLAIN)          # Advanced Stats (situation possession suite)
     edge_cols = _EDGE_VALUE_DISP
@@ -3686,7 +3754,7 @@ def _drill_formats() -> dict:
     _b = {}
     for c in ("NFI%", "NFI-QG%", "xG-QG%", "RelNFI-QG%", "RelxG-QG%",
               "xG-QG-F%", "xG-QG-A%", "NFI-QG-A%", "NFI-QG-S%",
-              "RelxG-QG-F%", "RelxG-QG-A%", "RelNFI-QG-A%", "RelNFI-QG-S%"):
+              "RelxG-QG-F%", "RelxG-QG-A%", "RelNFI-QG-A%", "RelNFI-QG-S%", *XG_CTX_QG):
         _b[c] = lambda v: f"{v * 100:.1f}%"
     for c in ("RelNFI%", "RelNFI-A%", "RelNFI-S%", "RelxG%", "RelxG-F%", "RelxG-A%"):
         _b[c] = lambda v: f"{v:+.2f}"
@@ -3707,7 +3775,8 @@ def _drill_formats() -> dict:
     _b["PK Flag"] = lambda v: f"{v}"
     for c in ("xGF/60", "xGA/60"):
         _b[c] = lambda v: f"{v:.2f}"
-    _b["xG%"] = lambda v: f"{v:.1f}%"
+    for c in ("xG%", "xG RAPM%", *XG_CTX_TIER):
+        _b[c] = lambda v: f"{v:.1f}%"
     _b["PDO"] = lambda v: f"{v:.1f}"
     _b["PDOxG"] = lambda v: f"{v:+.1f}"
     _b["CCG"] = lambda v: f"{v:,.0f}"
@@ -3741,7 +3810,8 @@ def _drill_formats() -> dict:
         _b[c] = lambda v: f"{v:,.0f}"
     for c in ("Shot%", "FO%", "SO%", "PPG Share%", "PPA Share%"):
         _b[c] = lambda v: f"{v:.1f}%"
-    for c in ("NFI RAPM", "NFI RAPM-A", "NFI RAPM-S", "cG RAPM", "cG RAPM-A", "cG RAPM-S"):
+    for c in ("NFI RAPM", "NFI RAPM-A", "NFI RAPM-S", "cG RAPM", "cG RAPM-A", "cG RAPM-S",
+              "xG RAPM-A", "xG RAPM-S"):
         _b[c] = lambda v: f"{v:+.2f}"
     for c in ("ITI", "ITI-A", "ITI-S"):
         _b[c] = lambda v: f"{v:+.1f}"
@@ -4209,6 +4279,22 @@ def _ctx_scatter_frame(season_label: str) -> pd.DataFrame:
     return _assign_scope_team(out, season_label)   # traded -> most-games team
 
 
+_RAPM_ADJ_NOTE = (" **RAPM-adjusted:** xG corrected for teammates, opponents, score, home ice "
+                  "and zone starts.")
+_RAPM_NOTE = (f" **xG RAPM%** is 5v5, three seasons pooled ({RAPM_WINDOW}), so it is the same "
+              "number in every season view.")
+
+
+def _rapm_twin(fn, title: str, df: pd.DataFrame, need: tuple, *args, **kw) -> None:
+    """The xG RAPM version of an xG scatter, drawn right below the raw one. Skipped
+    when the frame has no RAPM values (playoffs)."""
+    if not set(need).issubset(df.columns) or df[list(need)].dropna().empty:
+        return
+    st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>{title}</h4>",
+                unsafe_allow_html=True)
+    fn(df, *args, rapm=True, **kw)
+
+
 # Per-tier column + label config for the exposure scatters (elite / mid / easy).
 _CTX_TIERS = {
     "elite": {"y": "vsElite", "x": "xGFvsElite", "yt": "Elite Exposure %",
@@ -4225,7 +4311,8 @@ _CTX_TIERS = {
 
 def _ctx_scatter(season_label: str, pos_filter: str = "All", team: str = None,
                  only_pids: list = None, eligible_ids: set = None,
-                 highlight_name: str = None, tier: str = "elite") -> None:
+                 highlight_name: str = None, tier: str = "elite",
+                 rapm: bool = False) -> None:
     """Exposure% (y) × on-ice xGF% (x) for one matchup-difficulty tier
     (elite / mid / easy; 50 = even, so right of the dashed line = winning those
     minutes), coloured by elite teammate support (darker = LESS support).
@@ -4236,6 +4323,15 @@ def _ctx_scatter(season_label: str, pos_filter: str = "All", team: str = None,
     cfg = _CTX_TIERS.get(tier, _CTX_TIERS["elite"])
     ycol, xcol = cfg["y"], cfg["x"]
     d_all = _ctx_scatter_frame(season_label)
+    if rapm:                # same chart on the RAPM-adjusted xG share
+        _rc = f"{cfg['xt'].split()[0]} RAPM xGF%"
+        _xr = _xg_ctx_rates(SEASON_KEY.get(season_label, "pooled"))
+        if d_all.empty or _xr.empty:
+            return
+        cfg = {**cfg, "xt": _rc, "dl": cfg["dl"] + "-rapm"}
+        xcol = f"{xcol}_rapm"
+        d_all = d_all.merge(_xr[["player_id", _rc]].rename(columns={_rc: xcol}),
+                            on="player_id", how="left")
     if d_all.empty or not {ycol, xcol, "EliteSupport"}.issubset(d_all.columns):
         return
     if pos_filter in ("F", "D"):
@@ -4268,7 +4364,8 @@ def _ctx_scatter(season_label: str, pos_filter: str = "All", team: str = None,
     st.caption(f"One point per player. y = **{cfg['yt']}** (share of 5v5 ice in "
                f"{cfg['word']} matchups), x = **{cfg['xt']}** (on-ice xG share in those "
                "shifts; **50 = even**, right of the dashed line = winning them)."
-               f"{_avg_txt} **Darker = less elite teammate support.** {_scope}.")
+               f"{_avg_txt} **Darker = less elite teammate support.** {_scope}."
+               + (_RAPM_ADJ_NOTE if rapm else ""))
     # Trade view keeps league-scaled axes (like the other trade scatters); team /
     # league views tighten to what's shown.
     _ddom = d_all if _trade_view else d
@@ -5369,7 +5466,7 @@ def _game_log_frame(pid: int, season: int, bucket: str) -> pd.DataFrame:
 # log's Season row (exact season value), "—" on the game rows.
 _SEASON_ONLY_COLS = (["Elite Rating", "Elite Rating Tier", "PP Rating", "PP Tier",
                       "PK Rating", "PK Flag"]
-                     + _RAPM_DISP_COLS + list(_EDGE_VALUE_DISP))
+                     + _RAPM_DISP_COLS + XG_CTX_COLS + list(_EDGE_VALUE_DISP))
 _QG_GAME_COLS = ["xG-QG%", "xG-QG-F%", "xG-QG-A%", "RelxG-QG%", "RelxG-QG-F%",
                  "RelxG-QG-A%", "NFI-QG%", "NFI-QG-A%", "NFI-QG-S%", "RelNFI-QG%",
                  "RelNFI-QG-A%", "RelNFI-QG-S%"]
@@ -5765,6 +5862,8 @@ def _render_team_scatters(season_label: str, same_pos: bool,
                     f"xG-QG%</h4>", unsafe_allow_html=True)
         _pdoxg_xgqg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                             year_label=_yl)
+        _rapm_twin(_pdoxg_xgqg_scatter, "PDOxG vs xG RAPM-QG%", _team_frame, ("PDOxG", "xG RAPM-QG%"),
+                   True, dl_suffix=dl_suffix, highlight_name=highlight_name, year_label=_yl)
     if {"PDOxG", "NFI_QG_pct"}.issubset(_team_frame.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>PDOxG vs "
                     f"NFI-QG%</h4>", unsafe_allow_html=True)
@@ -5775,11 +5874,15 @@ def _render_team_scatters(season_label: str, same_pos: bool,
                     f"NFI-QG%</h4>", unsafe_allow_html=True)
         _xgqg_nfiqg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                             year_label=_yl)
+        _rapm_twin(_xgqg_nfiqg_scatter, "xG RAPM-QG% vs NFI-QG%", _team_frame, ("xG RAPM-QG%", "NFI_QG_pct"),
+                   True, dl_suffix=dl_suffix, highlight_name=highlight_name, year_label=_yl)
     if {"xG_QG_pct", "xG%"}.issubset(_team_frame.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>xG-QG% vs "
                     f"xG%</h4>", unsafe_allow_html=True)
         _xgqg_xg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                          year_label=_yl)
+        _rapm_twin(_xgqg_xg_scatter, "xG RAPM-QG% vs xG RAPM%", _team_frame, ("xG RAPM-QG%", "xG RAPM%"),
+                   True, dl_suffix=dl_suffix, highlight_name=highlight_name, year_label=_yl)
     # Exposure vs xGF% by matchup difficulty — Elite, then Mid, then Easy (read
     # down to see how the player holds up as competition eases). Right after the
     # Quality-Games team scatters (column order).
@@ -5789,11 +5892,16 @@ def _render_team_scatters(season_label: str, same_pos: bool,
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>"
                     f"{heading_prefix}{_lbl}</h4>", unsafe_allow_html=True)
         _ctx_scatter(_yl, team=_my_team, highlight_name=highlight_name, tier=_tier)
+        st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>"
+                    f"{heading_prefix}{_lbl.replace('xGF%', 'RAPM xGF%')}</h4>", unsafe_allow_html=True)
+        _ctx_scatter(_yl, team=_my_team, highlight_name=highlight_name, tier=_tier, rapm=True)
     if {"PDOxG", "xG%"}.issubset(_team_frame.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>PDOxG vs "
                     f"xG%</h4>", unsafe_allow_html=True)
         _pdo_xg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                        year_label=_yl)
+        _rapm_twin(_pdo_xg_scatter, "PDOxG vs xG RAPM%", _team_frame, ("PDOxG", "xG RAPM%"),
+                   True, dl_suffix=dl_suffix, highlight_name=highlight_name, year_label=_yl)
     if {"PDOxG", "NFI%"}.issubset(_team_frame.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>PDOxG vs "
                     f"NFI%</h4>", unsafe_allow_html=True)
@@ -5804,11 +5912,15 @@ def _render_team_scatters(season_label: str, same_pos: bool,
                     f"xG%</h4>", unsafe_allow_html=True)
         _nfi_xg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                        year_label=_yl)
+        _rapm_twin(_nfi_xg_scatter, "NFI% vs xG RAPM%", _team_frame, ("NFI%", "xG RAPM%"),
+                   True, dl_suffix=dl_suffix, highlight_name=highlight_name, year_label=_yl)
     if {"ITI", "xG%"}.issubset(_team_frame.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>ITI vs "
                     f"xG%</h4>", unsafe_allow_html=True)
         _iti_xg_scatter(_team_frame, True, dl_suffix=dl_suffix, highlight_name=highlight_name,
                        year_label=_yl)
+        _rapm_twin(_iti_xg_scatter, "ITI vs xG RAPM%", _team_frame, ("ITI", "xG RAPM%"),
+                   True, dl_suffix=dl_suffix, highlight_name=highlight_name, year_label=_yl)
     if {"NZ FO%", "OZ Start%"}.issubset(_team_frame.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>Zone Starts: O-Zone "
                     f"Share vs Neutral-Zone Share</h4>", unsafe_allow_html=True)
@@ -6143,14 +6255,18 @@ def _build_players_frame(season_label: str, playoffs: bool = False) -> tuple[pd.
     _box = _box_score_scope(key, playoffs=False)
     if not _box.empty and not base.empty:
         base = base.merge(_box, on="player_id", how="left")
-    # RAPM (3-season pooled 2023-26, 5v5) — a static per-player attribute keyed by
+    # RAPM-adjusted xG Quality Games + matchup shares for this scope.
+    _xc = _xg_ctx_rates(key)
+    if not _xc.empty and not base.empty:
+        base = base.merge(_xc, on="player_id", how="left")
+    # RAPM (3-season pooled 2024-27, 5v5) — a static per-player attribute keyed by
     # player_id, shown identically in every non-playoff scope. Raw net/A/S + CI +
     # clears-zero + collinearity columns; the display strings are built in
     # render_players. See rapm/output/README.md.
     _rapm = load_rapm_5v5()
     if not _rapm.empty and not base.empty:
         _rcols = ["player_id"]
-        for _b in ("nfi_rapm", "iti", "cg_rapm"):
+        for _b in ("nfi_rapm", "iti", "cg_rapm", "xg_rapm"):
             for _suf in ("", "_a", "_s"):
                 _rcols += [f"{_b}{_suf}", f"{_b}{_suf}_lo", f"{_b}{_suf}_hi",
                            f"{_b}{_suf}_clears_zero"]
@@ -6181,7 +6297,7 @@ _BOX_FAMILY_SET = set(BOX_FAMILY_COLS)
 PLAYER_FAMILY_COLS = {
     # Quality Games = the "-QG%" metrics only (share of games that were "quality").
     # Shown FIRST.
-    "Quality Games": ["xG-QG%", "xG-QG-F%", "xG-QG-A%", "RelxG-QG%",
+    "Quality Games": ["xG-QG%", "xG-QG-F%", "xG-QG-A%", *XG_CTX_QG, "RelxG-QG%",
                       "RelxG-QG-F%", "RelxG-QG-A%",
                       "NFI-QG%", "NFI-QG-A%", "NFI-QG-S%", "RelNFI-QG%",
                       "RelNFI-QG-A%", "RelNFI-QG-S%"],
@@ -6192,12 +6308,13 @@ PLAYER_FAMILY_COLS = {
     # on-ice xGF in exposure shifts (build_elite_context.py). Shown SECOND.
     "Player Ratings": ["Elite Rating", "Elite Rating Tier",
                        "Elite Exposure%", "Elite Exposure F%", "Elite Exposure D%",
-                       "Elite Support%", "Elite xGF%", "Mid xGF%", "Easy xGF%",
+                       "Elite Support%", "Elite xGF%", "Mid xGF%", "Easy xGF%", *XG_CTX_TIER,
                        "Elite ixG", "Mid ixG", "Easy ixG",
                        "PP Rating", "PP Tier", "PK Rating", "PK Flag"],
     # xG core — situation-driven (they follow the Situation filter). PDOxG stays
     # here (it's an xG-adjusted luck metric).
-    "xG": ["xGF/60", "xGA/60", "xG%", "RelxG%", "RelxG-F%", "RelxG-A%", "PDOxG"],
+    "xG": ["xGF/60", "xGA/60", "xG%", "xG RAPM%", "xG RAPM% CI", "xG RAPM-A", "xG RAPM-A CI",
+           "xG RAPM-S", "xG RAPM-S CI", "RelxG%", "RelxG-F%", "RelxG-A%", "PDOxG"],
     # CCG (Chaos Created Goals) — count, per-60, both team-relative forms, plus
     # cG RAPM (3-season-pooled on-ice chaos-goal effect, net/A/S).
     "CCG": ["CCG", "CCG/60", "Rel-CCG", "Rel-CCG/60",
@@ -6380,17 +6497,19 @@ def _scatter_with_labels(df: pd.DataFrame, x_col: str, y_col: str, x_title: str,
 
 
 def _pdo_xg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
-                    domain_df: pd.DataFrame = None, year_label: str = None) -> None:
+                    domain_df: pd.DataFrame = None, year_label: str = None,
+                    rapm: bool = False) -> None:
     import altair as alt
-    if not {"PDOxG", "xG%"}.issubset(df.columns):
+    _x = "xG RAPM%" if rapm else "xG%"
+    if not {"PDOxG", _x}.issubset(df.columns):
         return
     rule0 = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(
         color=PALETTE["text_secondary"], strokeDash=[4, 4]).encode(y="y:Q")
     _scatter_with_labels(
-        df, "xG%", "PDOxG", "xG%", "PDOxG (luck net of shot quality)",
-        f"pdoxg-vs-xg-pct{dl_suffix}",
+        df, _x, "PDOxG", _x, "PDOxG (luck net of shot quality)",
+        f"pdoxg-vs-xg-pct{"-rapm" if rapm else ""}{dl_suffix}",
         "Descriptive, not a ranking — see Methodology. Color = **OZ Start%** "
-        "(light = easier, dark = harder).",
+        "(light = easier, dark = harder)." + (_RAPM_NOTE if rapm else ""),
         team_scoped, extra_layer=rule0, color_col="OZ Start%",
         color_title="OZ Start% (light = easier, dark = harder)", highlight_name=highlight_name,
         domain_df=domain_df, year_label=year_label)
@@ -6534,48 +6653,53 @@ def _edge_speed_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = ""
 
 
 def _nfi_xg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
-                    domain_df: pd.DataFrame = None, year_label: str = None) -> None:
-    import altair as alt
-    if not {"NFI%", "xG%"}.issubset(df.columns):
+                    domain_df: pd.DataFrame = None, year_label: str = None,
+                    rapm: bool = False) -> None:
+    _x = "xG RAPM%" if rapm else "xG%"
+    if not {"NFI%", _x}.issubset(df.columns):
         return
     _scatter_with_labels(
-        df, "xG%", "NFI%", "xG%", "NFI%",
-        f"nfi-vs-xg-pct{dl_suffix}",
+        df, _x, "NFI%", _x, "NFI%",
+        f"nfi-vs-xg-pct{"-rapm" if rapm else ""}{dl_suffix}",
         "One point per player. Color = **OZ Start%** "
-        "(light = easier, dark = harder).",
+        "(light = easier, dark = harder)." + (_RAPM_NOTE if rapm else ""),
         team_scoped, color_col="OZ Start%",
         color_title="OZ Start% (light = easier, dark = harder)", highlight_name=highlight_name,
         domain_df=domain_df, year_label=year_label)
 
 
 def _iti_xg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
-                    domain_df: pd.DataFrame = None, year_label: str = None) -> None:
-    import altair as alt
-    if not {"ITI", "xG%"}.issubset(df.columns):
+                    domain_df: pd.DataFrame = None, year_label: str = None,
+                    rapm: bool = False) -> None:
+    _x = "xG RAPM%" if rapm else "xG%"
+    if not {"ITI", _x}.issubset(df.columns):
         return
     _scatter_with_labels(
-        df, "xG%", "ITI", "xG%", "ITI (Ice Tilt Impact)",
-        f"iti-vs-xg-pct{dl_suffix}",
+        df, _x, "ITI", _x, "ITI (Ice Tilt Impact)",
+        f"iti-vs-xg-pct{"-rapm" if rapm else ""}{dl_suffix}",
         "One point per player. ITI = Ice Tilt Impact — the player's own effect on "
-        "5v5 offensive-zone time (3-season-pooled RAPM; positive = better).",
+        "5v5 offensive-zone time (3-season-pooled RAPM; positive = better)."
+        + (_RAPM_NOTE if rapm else ""),
         team_scoped, highlight_name=highlight_name,
         domain_df=domain_df, year_label=year_label)
 
 
 def _pdoxg_xgqg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
-                        domain_df: pd.DataFrame = None, year_label: str = None) -> None:
+                        domain_df: pd.DataFrame = None, year_label: str = None,
+                        rapm: bool = False) -> None:
     """PDOxG (luck) vs xG-QG% (share of games clearing the xG floor) — does a
     player's quality-game rate come with over/under-shooting luck?"""
     import altair as alt
-    if not {"PDOxG", "xG_QG_pct"}.issubset(df.columns):
+    _x, _xt = ("xG RAPM-QG%",) * 2 if rapm else ("xG_QG_pct", "xG-QG%")
+    if not {"PDOxG", _x}.issubset(df.columns):
         return
     rule0 = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(
         color=PALETTE["text_secondary"], strokeDash=[4, 4]).encode(y="y:Q")
     _scatter_with_labels(
-        df, "xG_QG_pct", "PDOxG", "xG-QG%", "PDOxG (luck net of shot quality)",
-        f"pdoxg-vs-xgqg-pct{dl_suffix}",
+        df, _x, "PDOxG", _xt, "PDOxG (luck net of shot quality)",
+        f"pdoxg-vs-xgqg-pct{"-rapm" if rapm else ""}{dl_suffix}",
         "Descriptive, not a ranking — see Methodology. Color = **OZ Start%** "
-        "(light = easier, dark = harder).",
+        "(light = easier, dark = harder)." + (_RAPM_ADJ_NOTE if rapm else ""),
         team_scoped, extra_layer=rule0, color_col="OZ Start%",
         color_title="OZ Start% (light = easier, dark = harder)", highlight_name=highlight_name,
         domain_df=domain_df, year_label=year_label)
@@ -6601,12 +6725,14 @@ def _pdoxg_nfiqg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "
 
 
 def _xgqg_nfiqg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
-                        domain_df: pd.DataFrame = None, year_label: str = None) -> None:
+                        domain_df: pd.DataFrame = None, year_label: str = None,
+                        rapm: bool = False) -> None:
     """xG-QG% vs NFI-QG% — do the two quality-game rates (shot quality vs net-
     front impact) agree for a player? 50/50 crosshair = an average qualifier
     on both."""
     import altair as alt
-    if not {"xG_QG_pct", "NFI_QG_pct"}.issubset(df.columns):
+    _x, _xt = ("xG RAPM-QG%",) * 2 if rapm else ("xG_QG_pct", "xG-QG%")
+    if not {_x, "NFI_QG_pct"}.issubset(df.columns):
         return
     # xG_QG_pct/NFI_QG_pct are stored as 0-1 fractions (not 0-100), so the 50/50
     # crosshair must be 0.5/0.5 — a literal 50 here previously blew the shared-scale
@@ -6617,17 +6743,19 @@ def _xgqg_nfiqg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = ""
     rule_h = alt.Chart(pd.DataFrame({"y": [0.5]})).mark_rule(
         color=PALETTE["text_secondary"], strokeDash=[4, 4]).encode(y="y:Q")
     _scatter_with_labels(
-        df, "xG_QG_pct", "NFI_QG_pct", "xG-QG%", "NFI-QG%",
-        f"nfiqg-vs-xgqg-pct{dl_suffix}",
+        df, _x, "NFI_QG_pct", _xt, "NFI-QG%",
+        f"nfiqg-vs-xgqg-pct{"-rapm" if rapm else ""}{dl_suffix}",
         "One point per player — how often each clears the xG vs net-front-impact "
-        "quality-game floor. Color = **OZ Start%** (light = easier, dark = harder).",
+        "quality-game floor. Color = **OZ Start%** (light = easier, dark = harder)."
+        + (_RAPM_ADJ_NOTE if rapm else ""),
         team_scoped, extra_layer=alt.layer(rule_v, rule_h), color_col="OZ Start%",
         color_title="OZ Start% (light = easier, dark = harder)", highlight_name=highlight_name,
         domain_df=domain_df, year_label=year_label)
 
 
 def _xgqg_xg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", highlight_name: str = None,
-                     domain_df: pd.DataFrame = None, year_label: str = None) -> None:
+                     domain_df: pd.DataFrame = None, year_label: str = None,
+                     rapm: bool = False) -> None:
     """xG-QG% (game-to-game consistency: share of games clearing the xG floor)
     vs xG% (overall on-ice xG share). Do high-share players also clear the bar
     game to game? Crosshair: x=50 (even xG share), y=0.5 (clears floor half the
@@ -6638,18 +6766,22 @@ def _xgqg_xg_scatter(df: pd.DataFrame, team_scoped: bool, dl_suffix: str = "", h
     # renders on both surfaces. (Values are the same 0-1 fraction either way.)
     _yc = "xG_QG_pct" if "xG_QG_pct" in df.columns else (
           "xG-QG%" if "xG-QG%" in df.columns else None)
-    if _yc is None or "xG%" not in df.columns:
+    _x, _yt = ("xG RAPM%", "xG RAPM-QG%") if rapm else ("xG%", "xG-QG%")
+    if rapm:
+        _yc = _yt if _yt in df.columns else None
+    if _yc is None or _x not in df.columns:
         return
     rule_v = alt.Chart(pd.DataFrame({"x": [50.0]})).mark_rule(
         color=PALETTE["text_secondary"], strokeDash=[4, 4]).encode(x="x:Q")
     rule_h = alt.Chart(pd.DataFrame({"y": [0.5]})).mark_rule(
         color=PALETTE["text_secondary"], strokeDash=[4, 4]).encode(y="y:Q")
     _scatter_with_labels(
-        df, "xG%", _yc, "xG%", "xG-QG%",
-        f"xgqg-vs-xg-pct{dl_suffix}",
-        "One point per player. y = **xG-QG%** (share of games clearing the xG "
-        "quality-game floor), x = **xG%** (overall on-ice xG share; 50 = even). "
-        "Color = **OZ Start%** (light = easier, dark = harder).",
+        df, _x, _yc, _x, _yt,
+        f"xgqg-vs-xg-pct{"-rapm" if rapm else ""}{dl_suffix}",
+        f"One point per player. y = **{_yt}** (share of games clearing the xG "
+        f"quality-game floor), x = **{_x}** (overall on-ice xG share; 50 = even). "
+        "Color = **OZ Start%** (light = easier, dark = harder)."
+        + (_RAPM_NOTE + _RAPM_ADJ_NOTE if rapm else ""),
         team_scoped, extra_layer=alt.layer(rule_v, rule_h), color_col="OZ Start%",
         color_title="OZ Start% (light = easier, dark = harder)", highlight_name=highlight_name,
         domain_df=domain_df, year_label=year_label)
@@ -7085,7 +7217,7 @@ def render_players() -> None:
         df["TOI/GP"] = np.where(_gp > 0,
                                 pd.to_numeric(df["TOI"], errors="coerce") / _gp, np.nan)
 
-    # RAPM display columns (3-season pooled 2023-26). Net/A/S stay NUMERIC so the
+    # RAPM display columns (3-season pooled 2024-27). Net/A/S stay NUMERIC so the
     # table sorts by them; each gets an adjacent "… CI" string with the 95%
     # interval and markers: ● = interval clears zero, ⚠ = collinearity-flagged
     # (shares >=65% of 5v5 ice with one teammate — less certain, not lower).
@@ -7096,13 +7228,15 @@ def render_players() -> None:
     # relative (vs own-team) versions — both coexist, placed side by side.
     cols = ["Player", "Pos", "Team", "GP", "TOI", "TOI/GP",
             # Quality Games first, then Player Ratings (Rating + Elite Exposure).
-            "xG-QG%", "xG-QG-F%", "xG-QG-A%", "RelxG-QG%",
+            "xG-QG%", "xG-QG-F%", "xG-QG-A%", *XG_CTX_QG, "RelxG-QG%",
             "NFI-QG%", "NFI-QG-A%", "NFI-QG-S%", "RelNFI-QG%",
             "Elite Rating", "Elite Rating Tier",
             "Elite Exposure%", "Elite Exposure F%", "Elite Exposure D%", "Elite Support%",
-            "Elite xGF%", "Mid xGF%", "Easy xGF%", "Elite ixG", "Mid ixG", "Easy ixG",
+            "Elite xGF%", "Mid xGF%", "Easy xGF%", *XG_CTX_TIER,
+            "Elite ixG", "Mid ixG", "Easy ixG",
             "PP Rating", "PP Tier", "PK Rating", "PK Flag",
-            "xGF/60", "xGA/60", "xG%", "RelxG%", "RelxG-F%", "RelxG-A%", "PDOxG",
+            "xGF/60", "xGA/60", "xG%", *_RAPM_COLS_OF["xg_rapm"],
+            "RelxG%", "RelxG-F%", "RelxG-A%", "PDOxG",
             "CCG", "CCG/60", "Rel-CCG", "Rel-CCG/60",
             "cG RAPM", "cG RAPM CI", "cG RAPM-A", "cG RAPM-A CI", "cG RAPM-S", "cG RAPM-S CI",
             "PDO",
@@ -7131,7 +7265,7 @@ def render_players() -> None:
 
     fmt = {}
     for c in ("NFI%", "xG-QG%", "NFI-QG%", "RelNFI-QG%", "RelxG-QG%",
-              "xG-QG-F%", "xG-QG-A%", "NFI-QG-A%", "NFI-QG-S%"):
+              "xG-QG-F%", "xG-QG-A%", "NFI-QG-A%", "NFI-QG-S%", *XG_CTX_QG):
         if c in disp.columns:
             fmt[c] = lambda x: "—" if pd.isna(x) else f"{x * 100:.1f}%"
     for c in ("RelNFI%", "RelNFI-A%", "RelNFI-S%", "RelxG%", "RelxG-F%", "RelxG-A%"):
@@ -7143,15 +7277,16 @@ def render_players() -> None:
     for c in ("xGF/60", "xGA/60"):
         if c in disp.columns:
             fmt[c] = lambda x: "—" if pd.isna(x) else f"{x:.2f}"
-    if "xG%" in disp.columns:
-        fmt["xG%"] = lambda x: "—" if pd.isna(x) else f"{x:.1f}%"
+    for c in ("xG%", "xG RAPM%", *XG_CTX_TIER):
+        if c in disp.columns:
+            fmt[c] = lambda x: "—" if pd.isna(x) else f"{x:.1f}%"
     if "PDO" in disp.columns:
         fmt["PDO"] = lambda x: "—" if pd.isna(x) else f"{x:.1f}"
     if "PDOxG" in disp.columns:
         fmt["PDOxG"] = lambda x: "—" if pd.isna(x) else f"{x:+.1f}"
     # RAPM net/A/S — signed (positive = better). ITI in whole-ish numbers (1 dp),
     # NFI/cG RAPM per-60 rates (2 dp). The adjacent "… CI" columns are strings.
-    for _c in ("NFI RAPM", "NFI RAPM-A", "NFI RAPM-S",
+    for _c in ("NFI RAPM", "NFI RAPM-A", "NFI RAPM-S", "xG RAPM-A", "xG RAPM-S",
                "cG RAPM", "cG RAPM-A", "cG RAPM-S"):
         if _c in disp.columns:
             fmt[_c] = lambda x: "—" if pd.isna(x) else f"{x:+.2f}"
@@ -7285,11 +7420,12 @@ def render_players() -> None:
         start_note = " · zone starts pooled across all seasons"
     else:
         start_note = " · zone starts for this season"
-    # RAPM legend (NFI RAPM / ITI / cG RAPM are the same 3-season-pooled values in
+    # RAPM legend (NFI RAPM / ITI / cG RAPM / xG RAPM are the same 3-season-pooled values in
     # every scope). ● = interval clears zero; ⚠ = collinearity-flagged.
-    rapm_note = (" · **NFI RAPM / ITI / cG RAPM** are 3-season pooled (2023-24 to "
-                 "2025-26), net = Attack + Suppress, + = better; **●** in the CI = "
-                 "95% interval clears zero; **⚠** = collinearity-flagged (≥ 65% of "
+    rapm_note = (" · **NFI RAPM / ITI / cG RAPM / xG RAPM** are 3-season pooled (2024-25 to "
+                 "2026-27), net = Attack + Suppress, + = better (**xG RAPM%** is a share, "
+                 "50 = average); **●** in the CI = "
+                 "95% interval clears zero (50 for xG RAPM%); **⚠** = collinearity-flagged (≥ 65% of "
                  "5v5 ice with one teammate — estimate less certain, not lower). ITI "
                  "replaces the retired OZI/DZI/NZI/TZI player indices (now a Teams-tab "
                  "/ faceoff diagnostic only).")
@@ -7332,6 +7468,9 @@ def render_players() -> None:
             st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>"
                         f"{_lbl}</h4>", unsafe_allow_html=True)
             _ctx_scatter(season_label, pos, team_sel, eligible_ids=_ids, tier=_tier)
+            st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>"
+                        f"{_lbl.replace('xGF%', 'RAPM xGF%')}</h4>", unsafe_allow_html=True)
+            _ctx_scatter(season_label, pos, team_sel, eligible_ids=_ids, tier=_tier, rapm=True)
 
     # Elite Exposure is the Player Ratings family scatter: it floats to the TOP of
     # the scatter section when Player Ratings is the selected family, otherwise it
@@ -7344,6 +7483,8 @@ def render_players() -> None:
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>PDOxG vs xG-QG%</h4>",
                     unsafe_allow_html=True)
         _pdoxg_xgqg_scatter(df, _team_scoped, year_label=scope_label)
+        _rapm_twin(_pdoxg_xgqg_scatter, "PDOxG vs xG RAPM-QG%", df, ("PDOxG", "xG RAPM-QG%"),
+                   _team_scoped, year_label=scope_label)
 
     if {"PDOxG", "NFI_QG_pct"}.issubset(df.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>PDOxG vs NFI-QG%</h4>",
@@ -7354,11 +7495,15 @@ def render_players() -> None:
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>xG-QG% vs NFI-QG%</h4>",
                     unsafe_allow_html=True)
         _xgqg_nfiqg_scatter(df, _team_scoped, year_label=scope_label)
+        _rapm_twin(_xgqg_nfiqg_scatter, "xG RAPM-QG% vs NFI-QG%", df, ("xG RAPM-QG%", "NFI_QG_pct"),
+                   _team_scoped, year_label=scope_label)
 
     if "xG%" in df.columns and ("xG_QG_pct" in df.columns or "xG-QG%" in df.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>xG-QG% vs xG%</h4>",
                     unsafe_allow_html=True)
         _xgqg_xg_scatter(df, _team_scoped, year_label=scope_label)
+        _rapm_twin(_xgqg_xg_scatter, "xG RAPM-QG% vs xG RAPM%", df, ("xG RAPM-QG%", "xG RAPM%"),
+                   _team_scoped, year_label=scope_label)
 
     # Elite Exposure — right after the Quality-Games scatters (family order),
     # unless it already floated to the top above.
@@ -7369,6 +7514,8 @@ def render_players() -> None:
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>PDOxG vs xG%</h4>",
                     unsafe_allow_html=True)
         _pdo_xg_scatter(df, _team_scoped, year_label=scope_label)
+        _rapm_twin(_pdo_xg_scatter, "PDOxG vs xG RAPM%", df, ("PDOxG", "xG RAPM%"),
+                   _team_scoped, year_label=scope_label)
 
     if {"PDOxG", "NFI%"}.issubset(df.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>PDOxG vs NFI%</h4>",
@@ -7379,11 +7526,15 @@ def render_players() -> None:
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>NFI% vs xG%</h4>",
                     unsafe_allow_html=True)
         _nfi_xg_scatter(df, _team_scoped, year_label=scope_label)
+        _rapm_twin(_nfi_xg_scatter, "NFI% vs xG RAPM%", df, ("NFI%", "xG RAPM%"),
+                   _team_scoped, year_label=scope_label)
 
     if {"ITI", "xG%"}.issubset(df.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>ITI vs xG%</h4>",
                     unsafe_allow_html=True)
         _iti_xg_scatter(df, _team_scoped, year_label=scope_label)
+        _rapm_twin(_iti_xg_scatter, "ITI vs xG RAPM%", df, ("ITI", "xG RAPM%"),
+                   _team_scoped, year_label=scope_label)
 
     if {"NZ FO%", "OZ Start%"}.issubset(df.columns):
         st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>Zone Starts: O-Zone Share "
@@ -7786,15 +7937,37 @@ def _render_teams_playoffs(season_label: str) -> None:
 
 
 TEAM_RAPM_COLS = ["NFI RAPM", "NFI RAPM-A", "NFI RAPM-S", "ITI", "ITI-A", "ITI-S",
-                  "cG RAPM", "cG RAPM-A", "cG RAPM-S"]
+                  "cG RAPM", "cG RAPM-A", "cG RAPM-S",
+                  "xG RAPM%", "xG RAPM-A", "xG RAPM-S"]
+
+
+@st.cache_data(show_spinner=False, ttl=3600)
+def _team_xg_ctx_qg(key: str) -> pd.DataFrame:
+    """Team RAPM-adjusted Quality Games: 5v5-TOI-weighted mean of its skaters' season
+    rates, the same roll-up as the team xG-QG%."""
+    g, c = load_per_player_game(), load_xg_ctx()
+    if g.empty or c.empty:
+        return pd.DataFrame()
+    seasons = (POOLED_2YR_SEASONS if key == "pooled_2yr"
+               else POOLED_SEASONS if key == "pooled" else [key])
+    g = g.assign(season=g["season"].astype(str))
+    g = g[g["season"].isin(seasons) & g["position"].isin(["F", "D"])]
+    t = g.groupby(["team_abbrev", "season", "player_id"])["TOI_on_sec"].sum().reset_index()
+    t = t.merge(c, on=["player_id", "season"], how="left")
+    out = {}
+    for d, k in XG_CTX_QG.items():
+        v = t[f"{k}_count"] / t[f"{k}_qual_GP"].where(t[f"{k}_qual_GP"] > 0)
+        w = t["TOI_on_sec"].where(v.notna(), 0.0)
+        out[d] = (v.fillna(0) * w).groupby(t["team_abbrev"]).sum() / w.groupby(t["team_abbrev"]).sum()
+    return pd.DataFrame(out).rename_axis("team").reset_index()
 
 
 @st.cache_data(show_spinner=False, ttl=3600)
 def _team_rapm_frame(key: str) -> pd.DataFrame:
     """Team-level RAPM / ITI = the roster's isolated on-ice impacts summed over
     the five skaters on the ice: 5 x the 5v5-TOI-weighted mean of each skater's
-    pooled (2023-26) estimate, weighting by the minutes he played FOR THIS TEAM in
-    the scope. Skaters without an estimate (no 5v5 time in 2023-26, e.g. rookies) count
+    pooled (2024-27) estimate, weighting by the minutes he played FOR THIS TEAM in
+    the scope. Skaters without an estimate (no 5v5 time in 2024-27, e.g. rookies) count
     as 0 = league average — the same shrink-to-zero the ridge model applies."""
     g = load_per_player_game()
     rp = load_rapm_5v5()
@@ -7810,6 +7983,7 @@ def _team_rapm_frame(key: str) -> pd.DataFrame:
     raws = [f"{r}{suf}" for _n, _a, _s, r in RAPM_FAMILIES for suf in ("", "_a", "_s")]
     toi = toi.merge(rp[["player_id"] + raws], on="player_id", how="left")
     toi[raws] = toi[raws].fillna(0.0)
+    _xl = float(rp["xg_league_rate"].iloc[0])
     disp = [c for _n, _a, _s, _r in RAPM_FAMILIES for c in (_n, _a, _s)]
     rows = []
     for t, d in toi.groupby("team_abbrev"):
@@ -7819,6 +7993,9 @@ def _team_rapm_frame(key: str) -> pd.DataFrame:
         row = {"team": t}
         for dc, rc in zip(disp, raws):
             row[dc] = 5.0 * float((w * d[rc].to_numpy(float)).sum() / w.sum())
+        # xG RAPM% is a share, so it is rebuilt from the summed Attack / Suppress.
+        _xa, _xs = row["xG RAPM-A"], row["xG RAPM-S"]
+        row["xG RAPM%"] = 100.0 * (_xl + _xa) / (2 * _xl + _xa - _xs)
         rows.append(row)
     return pd.DataFrame(rows)
 
@@ -7960,6 +8137,9 @@ def render_teams() -> None:
     trapm = _team_rapm_frame(key)
     if not trapm.empty:
         team = team.merge(trapm, on="team", how="left")
+    tctx = _team_xg_ctx_qg(key)
+    if not tctx.empty:
+        team = team.merge(tctx, on="team", how="left")
 
     _fa_disp = list(_TEAM_QG_FA.values())   # xG-QG-F%, xG-QG-A%, NFI-QG-A%, NFI-QG-S%
     for c in ["TOI", "xG-QG%", "NFI-QG%", "Attack events",
@@ -7970,7 +8150,7 @@ def render_teams() -> None:
     team = team.rename(columns={"team": "Team"})
     team = team.sort_values("NFI%", ascending=False, na_position="last").reset_index(drop=True)
     cols = (["Team", "GP", "TOI", "NFI%", "Attack events", "Suppress events"]
-            + zcols + ["xG-QG%", "xG-QG-F%", "xG-QG-A%",
+            + zcols + ["xG-QG%", "xG-QG-F%", "xG-QG-A%", *XG_CTX_QG,
                        "NFI-QG%", "NFI-QG-A%", "NFI-QG-S%"]
             + [c for c in TEAM_SIT_COLS if c in team.columns]
             + [c for c in TEAM_EDGE_COLS if c in team.columns]
@@ -7983,9 +8163,9 @@ def render_teams() -> None:
     # Metric-family filter pills (like the player side): tap a family to show its
     # columns. Identity columns (Team/GP/TOI) always show. Default = all families.
     _team_fams = {
-        "Quality Games": ["xG-QG%", "xG-QG-F%", "xG-QG-A%", "NFI-QG%",
+        "Quality Games": ["xG-QG%", "xG-QG-F%", "xG-QG-A%", *XG_CTX_QG, "NFI-QG%",
                           "NFI-QG-A%", "NFI-QG-S%"],
-        "xG": ["CF%", "xGF%", "GF%", "CF/60", "CA/60", "xGF/60",
+        "xG": ["CF%", "xGF%", "xG RAPM%", "xG RAPM-A", "xG RAPM-S", "GF%", "CF/60", "CA/60", "xGF/60",
                             "xGA/60", "GF/60", "GA/60", "PDOxG", "Situation TOI"],
         "CCG": ["CCG", "CCG/60", "Rel-CCG", "Rel-CCG/60",
                 "cG RAPM", "cG RAPM-A", "cG RAPM-S"],
@@ -8009,7 +8189,7 @@ def render_teams() -> None:
     disp = disp[[c for c in disp.columns if c in _keep]]
 
     fmt = {}
-    for c in ("NFI%", "xG-QG%", "NFI-QG%") + tuple(_fa_disp):
+    for c in ("NFI%", "xG-QG%", "NFI-QG%", *XG_CTX_QG) + tuple(_fa_disp):
         if c in disp:
             fmt[c] = lambda x: "—" if pd.isna(x) else f"{x * 100:.1f}%"
     for c in ("Attack events", "Suppress events"):
@@ -8023,7 +8203,7 @@ def render_teams() -> None:
     if "GP" in disp:
         fmt["GP"] = lambda x: "—" if pd.isna(x) else f"{int(x):,}"
     # Team Situation columns (now plain-named)
-    for c in ("CF%", "xGF%", "GF%"):
+    for c in ("CF%", "xGF%", "GF%", "xG RAPM%"):
         if c in disp:
             fmt[c] = lambda x: "—" if pd.isna(x) else f"{x:.1f}%"
     for c in ("xGF/60", "xGA/60", "CF/60", "CA/60", "GF/60", "GA/60"):
@@ -8061,7 +8241,8 @@ def render_teams() -> None:
     if "EDGE Bursts/60" in disp:
         fmt["EDGE Bursts/60"] = lambda x: "—" if pd.isna(x) else f"{x:.2f}"
 
-    for c in ("NFI RAPM", "NFI RAPM-A", "NFI RAPM-S", "cG RAPM", "cG RAPM-A", "cG RAPM-S"):
+    for c in ("NFI RAPM", "NFI RAPM-A", "NFI RAPM-S", "cG RAPM", "cG RAPM-A", "cG RAPM-S",
+              "xG RAPM-A", "xG RAPM-S"):
         if c in disp:
             fmt[c] = lambda x: "—" if pd.isna(x) else f"{x:+.2f}"
     for c in ("ITI", "ITI-A", "ITI-S"):
@@ -8071,7 +8252,8 @@ def render_teams() -> None:
     _sit_ranked = [_TEAM_SIT_DISP[c] for c in TEAM_SIT_COLS
                    if _TEAM_SIT_DISP[c] in disp.columns and c != "Sit TOI"]
     _team_rank = (["NFI%", "Attack events", "Suppress events"] + zcols
-                  + ["xG-QG%", "NFI-QG%"] + _sit_ranked
+                  + ["xG-QG%", "NFI-QG%"] + [c for c in XG_CTX_QG if c in disp.columns]
+                  + _sit_ranked
                   + [c for c in (TEAM_BOX_COUNT_COLS + TEAM_ST_COLS + TEAM_EDGE_COLS)
                      if c in disp.columns]
                   + [c for c in TEAM_RAPM_COLS if c in disp.columns])
@@ -8105,12 +8287,13 @@ def render_teams() -> None:
     cap = (f"{len(disp)} teams · {season_label} · sorted by NFI% (CNFI+MNFI share) "
            f"descending · Zone Impact (OZI/DZI/NZI/TZI, 0–100 index where 50 = the "
            f"average team) is TOI-weighted, shown for {zwin_label}{_zextra}.")
-    if set(_tsel) & {"Net Front Impact", "Zone Impact", "CCG"}:
-        cap += (" · **NFI RAPM / ITI / cG RAPM (team)** = the roster's pooled 2023-26 "
+    if set(_tsel) & {"Net Front Impact", "Zone Impact", "CCG", "xG"}:
+        cap += (" · **NFI RAPM / ITI / cG RAPM / xG RAPM (team)** = the roster's pooled 2024-27 "
                 "player estimates summed over the 5 skaters on the ice (5 × the "
                 "5v5-TOI-weighted mean, using each skater's minutes for this team in "
                 "the selected season(s)); skaters without an estimate count as league "
-                "average (0).")
+                "average (0). **xG RAPM%** turns the summed Attack and Suppress into a share "
+                "(50 = average).")
     st.caption(cap)
 
     # League scatter landscape (includes the TZI vs xG% team scatter, above EDGE).
@@ -8375,9 +8558,10 @@ def _render_team_landscape(scope_key: str, season_label: str,
     # Bring in NFI% / xG-QG% / NFI-QG% from the already-assembled team table
     # (fractions 0-1 there → scale to % to match the scatter axes).
     if team_tbl is not None and not team_tbl.empty:
-        _cols = [c for c in ("Team", "NFI%", "xG-QG%", "NFI-QG%", "TZI", "ITI") if c in team_tbl.columns]
+        _cols = [c for c in ("Team", "NFI%", "xG-QG%", "NFI-QG%", "TZI", "ITI",
+                             "xG RAPM%", "xG RAPM-A", "xG RAPM-S", "xG RAPM-QG%") if c in team_tbl.columns]
         _t = team_tbl[_cols].copy()
-        for c in ("NFI%", "xG-QG%", "NFI-QG%"):   # TZI is already a 0-100 index — no ×100
+        for c in ("NFI%", "xG-QG%", "NFI-QG%", "xG RAPM-QG%"):   # TZI is already a 0-100 index — no ×100
             if c in _t.columns:
                 _t[c] = pd.to_numeric(_t[c], errors="coerce") * 100.0
         f = f.merge(_t, on="Team", how="left")
@@ -8392,29 +8576,46 @@ def _render_team_landscape(scope_key: str, season_label: str,
         if {x, y}.issubset(f.columns) and f[[x, y]].notna().any().all():
             _team_logo_scatter(f, x, y, xt, yt, dl, cap, **kw)
 
-    # The player-leaderboard scatter pairings, team level (one per full-width row):
+    _tn = (f" **xG RAPM%** = the roster's pooled {RAPM_WINDOW} xG RAPM, 5v5 (50 = average); "
+           "it does not follow the Situation filter.")
+
+    # The player-leaderboard scatter pairings, team level (one per full-width row),
+    # each xG one followed by its RAPM twin:
     _sc("xG%", "PDOxG", "xG% (share)", "PDOxG (luck net of shot quality)",
         "team-pdoxg-xg", "**PDOxG vs xG%** — descriptive, not a ranking.")
+    _sc("xG RAPM%", "PDOxG", "xG RAPM% (roster)", "PDOxG (luck net of shot quality)",
+        "team-pdoxg-xgrapm", "**PDOxG vs xG RAPM%**." + _tn)
     _sc("NFI%", "PDOxG", "NFI% (net-front share)", "PDOxG",
         "team-pdoxg-nfi", "**PDOxG vs NFI%**.")
     _sc("NFI-QG%", "xG-QG%", "NFI-QG%", "xG-QG%",
         "team-xgqg-nfiqg", "**xG-QG% vs NFI-QG%** — quality-game consistency, two bases.")
+    _sc("NFI-QG%", "xG RAPM-QG%", "NFI-QG%", "xG RAPM-QG%",
+        "team-xgrapmqg-nfiqg", "**xG RAPM-QG% vs NFI-QG%**." + _RAPM_ADJ_NOTE)
     _sc("xG%", "PDO", "xG% (share)", "PDO (luck)",
         "team-pdo-xg", "**PDO vs xG%**.")
+    _sc("xG RAPM%", "PDO", "xG RAPM% (roster)", "PDO (luck)",
+        "team-pdo-xgrapm", "**PDO vs xG RAPM%**." + _tn)
     _sc("NFI%", "PDO", "NFI% (net-front share)", "PDO (luck)",
         "team-pdo-nfi", "**PDO vs NFI%**.")
     _sc("xG%", "NFI%", "xG% (share)", "NFI% (net-front share)",
         "team-nfi-xg", "**NFI% vs xG%** — net-front vs all-shot danger share.")
+    _sc("xG RAPM%", "NFI%", "xG RAPM% (roster)", "NFI% (net-front share)",
+        "team-nfi-xgrapm", "**NFI% vs xG RAPM%**." + _tn)
     # Two team-specific quadrant views (no clean player analog):
     _sc("xGF/60", "xGA/60", "xGF/60 (more offense →)", "xGA/60 (fewer against ↑)",
         "team-off-def", "**Offense vs Defense** — top-right = strong both ways "
         "(xGA axis reversed).", invert_y=True)
+    _sc("xG RAPM-A", "xG RAPM-S", "xG RAPM-A (more offense →)", "xG RAPM-S (better defense ↑)",
+        "team-off-def-rapm", "**Offense vs Defense, xG RAPM** — top-right = strong both "
+        "ways (both axes: + = better)." + _tn)
     _sc("OZI", "DZI", "OZI (offensive push)", "DZI (defensive strength)",
         "team-zone-tilt", "**Zone tilt** — where the team lives on the ice "
         "(0-100 index, 50 = average).")
     _sc("xG%", "ITI", "xG% (share)", "ITI (Ice Tilt Impact, roster sum)",
         "team-iti-xg", "**ITI vs xG%** — the roster's summed effect on 5v5 "
         "offensive-zone time (3-season-pooled RAPM) against team xG share.")
+    _sc("xG RAPM%", "ITI", "xG RAPM% (roster)", "ITI (Ice Tilt Impact, roster sum)",
+        "team-iti-xgrapm", "**ITI vs xG RAPM%**." + _tn)
 
     # EDGE scatters (team roll-up of the player EDGE tracking) — merge in.
     edge = _team_edge_frame(scope_key)
@@ -9961,8 +10162,8 @@ def render_trade_analyzer() -> None:
                     "Players — Scatters</h3>", unsafe_allow_html=True)
         st.caption("Only the selected players are plotted, but the axes span the full "
                    "league range (same scale as the leaderboard) so a small real gap "
-                   "isn't exaggerated. The xG-based scatters show **Raw xG%** vs **Rel "
-                   "xG%** side by side; the others have no relative variant.")
+                   "isn't exaggerated. The xG-based scatters show **Raw xG%**, **xG RAPM%** and "
+                   "**Rel xG%**; the others have no xG variant." + _RAPM_NOTE)
         _tyl = season_label or "4yr (2022-2026)"
         if {"PDOxG", "xG%", "RelxG%"}.issubset(_sf.columns):
             st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>PDOxG vs "
@@ -9980,6 +10181,9 @@ def render_trade_analyzer() -> None:
             st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>{_lbl}</h4>",
                         unsafe_allow_html=True)
             _ctx_scatter(_tyl, only_pids=[int(p) for p in sel], tier=_tier)
+            st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>"
+                        f"{_lbl.replace('xGF%', 'RAPM xGF%')}</h4>", unsafe_allow_html=True)
+            _ctx_scatter(_tyl, only_pids=[int(p) for p in sel], tier=_tier, rapm=True)
         if {"PDOxG", "NFI%"}.issubset(_sf.columns):
             st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>PDOxG vs "
                         "NFI%</h4>", unsafe_allow_html=True)
@@ -10003,8 +10207,8 @@ def render_trade_analyzer() -> None:
 
 def _trade_rawrel_scatter(df_sel: pd.DataFrame, y_col: str, y_title: str,
                           dl_name: str, full_df: pd.DataFrame = None) -> None:
-    """Two SEPARATE scatters for the selected trade players — Raw xG% and
-    Rel xG%, each its own image with its own download button (previously one
+    """Three SEPARATE scatters for the selected trade players — Raw xG%, xG RAPM%
+    and Rel xG%, each its own image with its own download button (previously one
     faceted image; split per user request so each half can be viewed/posted on
     its own). x = the xG measure (raw xG% or RelxG%), y = y_col (PDO or NFI%),
     matching the leaderboard scatters' xG-on-x orientation. full_df (the
@@ -10017,7 +10221,8 @@ def _trade_rawrel_scatter(df_sel: pd.DataFrame, y_col: str, y_title: str,
     _dom = full_df if (full_df is not None and not full_df.empty) else df_sel
     _ydom = _tight_domain(_dom[y_col].dropna() if y_col in _dom else df_sel[y_col].dropna(),
                           pad_frac=0.15, min_pad=1e-6)
-    for meas, col, suf in (("Raw xG%", "xG%", "-raw"), ("Rel xG%", "RelxG%", "-rel")):
+    for meas, col, suf in (("Raw xG%", "xG%", "-raw"), ("xG RAPM%", "xG RAPM%", "-rapm"),
+                           ("Rel xG%", "RelxG%", "-rel")):
         rows = [{"Player": r["Player"], "yv": float(r[y_col]), "xv": float(r[col]),
                 "_label": str(r["Player"]).split()[-1]}
                for _, r in df_sel.iterrows() if pd.notna(r.get(y_col)) and pd.notna(r.get(col))]
