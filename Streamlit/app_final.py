@@ -1293,7 +1293,8 @@ def render_methodology() -> None:
         )
         + _meth_framework(
             "Referees",
-            "Penalty-call environment by official across 2023-24 → 2025-26.",
+            "Penalty-call environment by official across 2023-24 → 2026-27. A referee needs 40 games "
+            "to be listed (20 in the live season).",
         ),
         unsafe_allow_html=True,
     )
@@ -1681,7 +1682,7 @@ def load_pppk_pooled(scope_key: str) -> pd.DataFrame:
     allp = load_pppk_all_seasons()
     if allp.empty:
         return pd.DataFrame()
-    seasons = (POOLED_2YR_SEASONS if scope_key == "pooled_2yr" else PROFILE_SEASONS)
+    seasons = (POOLED_2YR_SEASONS if scope_key == "pooled_2yr" else POOLED_SEASONS)
     allp = allp[allp["season"].astype(str).isin(seasons)]
     if allp.empty:
         return pd.DataFrame()
@@ -10252,16 +10253,21 @@ def _trade_rawrel_scatter(df_sel: pd.DataFrame, y_col: str, y_title: str,
 
 
 # ---------------------------------------------------------------------------
-# Referees tab — penalty-call tendencies (league-wide, 2023-24 → 2025-26)
+# Referees tab — penalty-call tendencies (league-wide, 2023-24 → 2026-27)
 # ---------------------------------------------------------------------------
-REF_SEASON_INT = {"2025-26": 20252026, "2024-25": 20242025, "2023-24": 20232024}
+REF_SEASON_INT = {"2026-27": 20262027, "2025-26": 20252026, "2024-25": 20242025, "2023-24": 20232024}
 REF_TYPES = ["Tripping", "Roughing", "Hooking", "Holding", "Slashing", "Interference"]
 REF_MIN_GAMES = 40
 
 
+def _ref_floor(df: pd.DataFrame) -> int:
+    """Games a referee needs to be listed: 40, or 20 when only the live season is shown."""
+    return 20 if set(df["season"].unique()) == {20262027} else REF_MIN_GAMES
+
+
 @st.cache_data(show_spinner=False, ttl=3600)
 def load_ref_penalties() -> pd.DataFrame:
-    """League-wide penalties (2023-24 → 2025-26), exploded to one row per
+    """League-wide penalties (2023-24 → 2026-27), exploded to one row per
     (penalty, individual referee). The source `referee` field lists both
     officials comma-joined; we split so each penalty is attributed to both."""
     fp = REPO_ROOT / "Referees" / "output" / "all_teams_penalties_3seasons.csv"
@@ -10307,13 +10313,13 @@ def _delta_fmt(avg, dec=2, pct=False):
     return f
 
 
-def _ref_league_avg(df: pd.DataFrame, min_games: int = REF_MIN_GAMES) -> dict:
+def _ref_league_avg(df: pd.DataFrame) -> dict:
     """Per-referee table → league-average rate for every metric column,
     computed over referees clearing the min-games floor (mirrors the league
     table's own highlighted LEAGUE AVERAGE row). Shared by the league table
     and the single-referee bar chart so both quote the same number."""
     tbl = _ref_table(df)
-    tbl = tbl[tbl["Games"] >= min_games]
+    tbl = tbl[tbl["Games"] >= _ref_floor(df)]
     metric_cols = ["Pen/Game", "Home Pen%", "Away Pen%"] + [f"{t}/G" for t in REF_TYPES]
     return {c: float(tbl[c].mean()) for c in metric_cols if c in tbl.columns}
 
@@ -10361,7 +10367,7 @@ def _ref_bar_chart(ref: str, df: pd.DataFrame, season_label: str,
         # (refs with >= REF_MIN_GAMES) — the same basis as the league table's
         # highlighted LEAGUE AVERAGE row, so the bar matches the table.
         _ref_g = df.groupby("ref")["game_id"].nunique()
-        _qrefs = _ref_g[_ref_g >= REF_MIN_GAMES].index
+        _qrefs = _ref_g[_ref_g >= _ref_floor(df)].index
 
         def _avg_rate(pt):
             sub = dside if pt is None else dside[dside["penalty_type"] == pt]
@@ -10448,9 +10454,9 @@ def _render_ref_league(df: pd.DataFrame, season_label: str):
     (± vs league average) bracket. Click a referee's row to drill into their
     penalty-call bar chart below. Returns the clicked referee's name, or None."""
     tbl = _ref_table(df)
-    tbl = tbl[tbl["Games"] >= REF_MIN_GAMES].copy()
+    tbl = tbl[tbl["Games"] >= _ref_floor(df)].copy()
     if tbl.empty:
-        st.info(f"No referees meet the {REF_MIN_GAMES}-game floor for this view.")
+        st.info(f"No referees meet the {_ref_floor(df)}-game floor for this view.")
         return None
     metric_cols = ["Pen/Game", "Home Pen%", "Away Pen%"] + [f"{t}/G" for t in REF_TYPES]
     avg = _ref_league_avg(df)
@@ -10849,7 +10855,7 @@ def render_referees() -> None:
     # pool (2024-25 + 2025-26) and the 3yr Referees pool are both inside coverage,
     # while 2022-23 and the 4yr pool include years with no referee data.
     if season_label == REF_ONLY_LABEL:
-        _sel = set(REF_SEASON_INT.values())
+        _sel = {REF_SEASON_INT[s] for s in ("2023-24", "2024-25", "2025-26")}
     elif SEASON_KEY.get(season_label) == "pooled_2yr":
         _sel = {REF_SEASON_INT["2024-25"], REF_SEASON_INT["2025-26"]}
     elif season_label in REF_SEASON_INT:

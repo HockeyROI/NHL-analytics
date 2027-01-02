@@ -6,7 +6,7 @@ Reads (whichever case the SpecialTeams dir is on disk):
   <SpecialTeams>/Output/pk_rating.csv   -- PK Rating (signed delta) + Wilson CI
 
 Writes (committed, read by app_final.py exactly like player_ratings/elite_context):
-  Elites/Output/pp_pk_ratings/{season}_{forwards|defense}.csv  for 2022-23..2025-26
+  Elites/Output/pp_pk_ratings/{season}_{forwards|defense}.csv  for 2022-23..2026-27
     cols: player_name, team, pos, PP Rating, PP Tier, PK Rating, PK ci_low,
           PK ci_high, PK Flag
 
@@ -30,9 +30,10 @@ PROJECT = os.path.dirname(os.path.dirname(os.path.dirname(ROOT)))
 OUTDIR = os.path.join(PROJECT, "Elites", "Output", "pp_pk_ratings")
 os.makedirs(OUTDIR, exist_ok=True)
 
-APP_SEASONS = ["20222023", "20232024", "20242025", "20252026"]
+APP_SEASONS = ["20222023", "20232024", "20242025", "20252026", "20262027"]
 SEASON_LABEL = {"20222023": "2022-23", "20232024": "2023-24",
-                "20242025": "2024-25", "20252026": "2025-26"}
+                "20242025": "2024-25", "20252026": "2025-26",
+                "20262027": "2026-27"}
 
 
 def _src(name):
@@ -103,10 +104,10 @@ def main():
             n += 1
     print(f"[pp_pk] wrote {n} files -> {OUTDIR}", flush=True)
     # sanity
-    latest = ppk[ppk["season"] == "20252026"]
-    print("2025-26 confirmed/repeat liabilities:",
+    latest = ppk[ppk["season"] == APP_SEASONS[-1]]
+    print("latest confirmed/repeat liabilities:",
           latest["PK Flag"].value_counts().to_dict())
-    print("2025-26 top PP forwards:",
+    print("latest top PP forwards:",
           latest[latest.pos == "F"].nlargest(5, "PP Rating")[["player_name", "PP Rating", "PP Tier"]]
           .to_dict("records"))
 
