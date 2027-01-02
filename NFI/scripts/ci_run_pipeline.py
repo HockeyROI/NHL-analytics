@@ -88,6 +88,7 @@ STEPS = [
     "NFI/scripts/build_box_score_pbp.py",
     "edge/scripts/pull_edge_stats.py",
     "GoalTracking/scripts/ci_goal_tracking.py",   # EDGE goal tracking (Goal Anatomy)
+    "Referees/scripts/update_penalties.py",       # Referees tab, new games only
 ]
 
 # Independent end-of-pipeline steps that depend on an outside NHL feed ->
@@ -97,6 +98,7 @@ OPTIONAL = {
     "NFI/scripts/build_team_box_score.py": ["Data/team_box_score.csv"],
     "edge/scripts/pull_edge_stats.py": ["edge/output"],
     "GoalTracking/scripts/ci_goal_tracking.py": ["Data/goal_tracking_by_season"],
+    "Referees/scripts/update_penalties.py": ["Referees/output/all_teams_penalties_3seasons.csv"],
 }
 
 

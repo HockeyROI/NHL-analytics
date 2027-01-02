@@ -57,6 +57,7 @@ FREEZE = [
     "Quality_Games/output/per_team_season.csv",
     "Zones/output/zone_start_per_game.csv",
     "Zones/output/zone_start_per_season.csv",
+    "Referees/output/all_teams_penalties_3seasons.csv",
     "edge/output/edge_skater_stats.csv",
     "xG/output/shot_xg_per_event.csv",
     "xG/output/shot_pbp_features.csv",

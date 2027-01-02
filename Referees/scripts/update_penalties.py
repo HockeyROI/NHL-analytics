@@ -3,6 +3,8 @@
 
 Fetches only finished regular-season games (2023-24 on) that the file lacks or whose
 referees were not posted when it was last pulled. Completed rows are left as they are.
+Exits 1 without saving if the feed looks broken (nothing could be fetched, or new games
+came back without any referee names). Runs daily in CI (NFI/scripts/ci_run_pipeline.py).
 Run from anywhere:  python Referees/scripts/update_penalties.py
 """
 import os, sys, time
@@ -31,13 +33,15 @@ def get(url):
 
 
 def game(g):
-    """(game_id, rows or None when it is not final or could not be fetched)."""
+    """(game_id, rows); rows is None when the game is not final, "failed" when not fetched."""
     gid, d = int(g.game_id), get(f"{API}/{int(g.game_id)}/play-by-play")
-    if not d or d.get("gameState") not in ("OFF", "FINAL"):
+    if not d:
+        return gid, "failed"
+    if d.get("gameState") not in ("OFF", "FINAL"):
         return gid, None
     rail = get(f"{API}/{gid}/right-rail")
     if rail is None:
-        return gid, None
+        return gid, "failed"
     # the name sits under "fullName" since early 2026, directly on the official before that
     refs = [(o.get("fullName") or o).get("default", "").strip()
             for o in rail.get("gameInfo", {}).get("referees", [])]
@@ -50,7 +54,7 @@ def game(g):
         t = x.get("eventOwnerTeamId")
         side = "home" if t == home["id"] else "away" if t == away["id"] else ""
         mine, opp = (home, away) if side == "home" else (away, home)
-        rows.append({"game_id": gid, "season": int(g.season), "date": g.game_date,
+        rows.append({"game_id": gid, "season": int(g.season), "date": d.get("gameDate") or g.game_date,
                      "home_team": home["abbrev"], "away_team": away["abbrev"],
                      "penalized_team": mine["abbrev"] if side else "", "opponent": opp["abbrev"] if side else "",
                      "home_or_away": side, "referee": ", ".join(x for x in refs if x) or "Unknown",
@@ -72,14 +76,20 @@ def main():
           & (g.game_date <= pd.Timestamp.now().strftime("%Y-%m-%d"))]
     with ThreadPoolExecutor(6) as ex:
         res = dict(ex.map(game, g.itertuples()))
-    done = {k: v for k, v in res.items() if v}
+    failed = sorted(k for k, v in res.items() if v == "failed")
+    done = {k: v for k, v in res.items() if v and v != "failed"}
     new = pd.DataFrame([r for v in done.values() for r in v], columns=cols)
+    nameless = new[new.referee == "Unknown"].game_id.nunique()
+    if (failed and len(failed) == len(res)) or (done and nameless == len(done)):
+        print(f"feed looks broken, nothing saved: {len(failed)} of {len(res)} games not fetched, "
+              f"{nameless} of {len(done)} new games without referee names")
+        return 1
     df = pd.concat([df[~df.game_id.isin(done)], new], ignore_index=True)
     df["referee"] = df.referee.replace(SAME_REF, regex=True)
     df.sort_values("game_id", kind="stable")[cols].to_csv(OUT, index=False)
     print(f"asked {len(g)}, added/refreshed {len(done)} games, {len(new)} penalties; "
-          f"not final or failed: {sorted(k for k, v in res.items() if v is None)}; "
-          f"still no referee: {new[new.referee == 'Unknown'].game_id.nunique()}")
+          f"not final: {sum(v is None for v in res.values())}; failed (retried next run): {failed}; "
+          f"still no referee: {nameless}")
     return 0
 
 
