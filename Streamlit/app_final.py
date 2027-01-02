@@ -7468,6 +7468,8 @@ def render_players() -> None:
             st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>"
                         f"{_lbl}</h4>", unsafe_allow_html=True)
             _ctx_scatter(season_label, pos, team_sel, eligible_ids=_ids, tier=_tier)
+            if playoffs:        # RAPM is regular season only
+                continue
             st.markdown(f"<h4 style='color:{PALETTE['text']}; margin-top:1rem;'>"
                         f"{_lbl.replace('xGF%', 'RAPM xGF%')}</h4>", unsafe_allow_html=True)
             _ctx_scatter(season_label, pos, team_sel, eligible_ids=_ids, tier=_tier, rapm=True)
@@ -7984,6 +7986,10 @@ def _team_rapm_frame(key: str) -> pd.DataFrame:
     toi = toi.merge(rp[["player_id"] + raws], on="player_id", how="left")
     toi[raws] = toi[raws].fillna(0.0)
     _xl = float(rp["xg_league_rate"].iloc[0])
+    # Regulars rate a little above the average skater in the fit, which five-man sums
+    # magnify. Centre the xG pair on the league's ice-time average so 50 = average team.
+    for _c in ("xg_rapm_a", "xg_rapm_s"):
+        toi[_c] -= np.average(toi[_c], weights=toi["toi"])
     disp = [c for _n, _a, _s, _r in RAPM_FAMILIES for c in (_n, _a, _s)]
     rows = []
     for t, d in toi.groupby("team_abbrev"):
@@ -8292,8 +8298,8 @@ def render_teams() -> None:
                 "player estimates summed over the 5 skaters on the ice (5 × the "
                 "5v5-TOI-weighted mean, using each skater's minutes for this team in "
                 "the selected season(s)); skaters without an estimate count as league "
-                "average (0). **xG RAPM%** turns the summed Attack and Suppress into a share "
-                "(50 = average).")
+                "average (0). **xG RAPM%** turns the summed Attack and Suppress into a share, "
+                "and all three xG RAPM columns are centred so an average team is 50 / 0.")
     st.caption(cap)
 
     # League scatter landscape (includes the TZI vs xG% team scatter, above EDGE).
